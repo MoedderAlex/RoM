@@ -47,3 +47,5 @@ runs/<RUN_ID>/
 
 - Simulator only. Hardware (AZ3166 + adapter) under Ankaios needs an adapter image and mosquitto on host port 1883.
 - One agent; the manifest is ready for more (`agent:` per workload) once there is a second machine.
+- The same stack on an AutoSD image (QEMU) instead of your host: [`rom-autosd.yaml`](rom-autosd.yaml) and
+  [`docs/autosd.md`](../../docs/autosd.md).

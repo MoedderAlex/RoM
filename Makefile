@@ -12,7 +12,7 @@ PY = $(VENV)/bin/python
 MQTT_HOST_PORT ?= 1883
 export MQTT_HOST_PORT
 
-.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
+.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run autosd-setup autosd-up autosd-images autosd-deploy autosd-campaigns autosd-status watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
 
 help:   ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -121,6 +121,24 @@ evidence-snapshot: ## save the collector's evidence as runs/<timestamp>/ (eviden
 
 final-run: ## final orchestrated run under Eclipse Ankaios (podman): stack + all campaigns + evidence -> runs/<id>/ (CAMPAIGNS="a b", KEEP=1)
 	scripts/final_run.sh
+
+autosd-setup: ## AutoSD in QEMU from a fresh clone: host packages, image, boot, Ankaios, service images, deploy (see docs/autosd.md)
+	deploy/setup-all.sh
+
+autosd-up: ## boot (or restart) the AutoSD QEMU image and open a shell in it
+	autosd/autosd.sh
+
+autosd-images: ## build the service images and write build/images/*.tar for AutoSD
+	deploy/build-images.sh
+
+autosd-deploy: ## load the images into the running AutoSD and (re)start the stack with Ankaios; persistent across reboots
+	deploy/deploy-to-autosd.sh
+
+autosd-campaigns: ## run fault campaigns on AutoSD and save the verdicts to runs/autosd-<time>/: make autosd-campaigns [C="a b"]
+	deploy/deploy-to-autosd.sh campaigns $(C)
+
+autosd-status: ## Ankaios workloads on the AutoSD target
+	deploy/deploy-to-autosd.sh status
 
 images: ## build the service images localhost/rom/<service>:dev (ready for podman / Ankaios)
 	$(DC) --profile tools build vss-uprotocol-client guardian fault-injector dfm opensovd evidence-collector

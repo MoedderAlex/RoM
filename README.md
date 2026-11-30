@@ -266,7 +266,7 @@ pytest -q
 
 **5. Orchestration & platform**
 - [x] Eclipse Ankaios runs the final orchestrated run (`make final-run`)
-- [ ] Run the stack on Eclipse AutoSD ([#24](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/24))
+- [ ] Run the stack on Eclipse AutoSD ([#24](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/24)): scripts and manifest are in place (`make autosd-setup`, [`docs/autosd.md`](docs/autosd.md)); still to be verified on a running AutoSD image
 - [ ] Remote reruns with Eclipse openDUT and a verdict consistency check ([#25](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/25))
 
 **6. Community**
