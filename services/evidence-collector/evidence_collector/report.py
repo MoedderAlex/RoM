@@ -18,7 +18,7 @@ body{background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;ma
 h1{font-size:22px}h2{font-size:17px;margin-top:28px}a{color:inherit}
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border-bottom:1px solid var(--line);padding:6px 8px;
 text-align:left;vertical-align:top}th{color:var(--muted);font-weight:600}
-.v{font-weight:700}.PASS{color:var(--pass)}.FAIL{color:var(--fail)}.INCONCLUSIVE{color:var(--inc)}
+.v{font-weight:700}.PASS{color:var(--pass)}.FAIL{color:var(--fail)}.INCONCLUSIVE{color:var(--inc)}.OBSERVED{color:var(--muted)}
 .muted{color:var(--muted)}.card{background:var(--card);border-radius:8px;padding:12px 16px;margin:8px 0}
 code{font:12px ui-monospace,monospace}.scroll{overflow-x:auto}
 """
@@ -45,10 +45,14 @@ def _page(title: str, body: str) -> str:
 
 
 def summary(records: List[dict]) -> dict:
-    """Pass rate, coverage (safety goal x verdict) and the slowest detection per goal."""
+    """Pass rate, coverage (safety goal x verdict) and the slowest detection per goal.
+
+    OBSERVED records (manual runs) judged nothing: they count in `total` and `verdicts` only, not in the pass rate,
+    the coverage or the detection times."""
     counts = Counter(r["verdict"] for r in records)
+    judged = [r for r in records if r["verdict"] != "OBSERVED"]
     coverage, slowest = defaultdict(Counter), {}
-    for r in records:
+    for r in judged:
         goals = [t["safety_goal"]["id"] for t in r.get("trace") or []] or ["(not traced)"]
         latencies = [f.get("latency_ms") for f in (r.get("detection") or {}).get("faults", [])]
         worst = max((v for v in latencies if v is not None), default=None)
@@ -57,7 +61,7 @@ def summary(records: List[dict]) -> dict:
             if worst is not None and worst > slowest.get(g, (-1,))[0]:
                 slowest[g] = (worst, r["record_id"])
     return {"total": len(records), "verdicts": dict(counts),
-            "pass_rate": round(counts["PASS"] / len(records), 3) if records else None,
+            "pass_rate": round(counts["PASS"] / len(judged), 3) if judged else None,
             "coverage": {g: dict(c) for g, c in sorted(coverage.items())},
             "slowest_detection": {g: {"latency_ms": v, "record_id": rid} for g, (v, rid) in sorted(slowest.items())}}
 
@@ -125,6 +129,10 @@ def report_html(records: List[dict], title: str = "Evidence report", link=None) 
 
 def record_body(r: dict) -> str:
     c, d, m = r.get("campaign") or {}, r.get("detection") or {}, r.get("mitigation") or {}
+    observe = bool(c.get("observe"))
+    expectation = (f"manual run, observed for {escape(str(c.get('duration_s')))} s, nothing injected, nothing judged,"
+                   if observe else
+                   f"expected {escape(str(c.get('expected_state')))} within {_ms(c.get('max_detect_ms'))},")
     trace = "".join(f"<tr><td>{escape(t['hazards'][0]['id'] if t['hazards'] else '–')}"
                     f"{(' +' + str(len(t['hazards']) - 1)) if len(t['hazards']) > 1 else ''}</td>"
                     f"<td>{escape(t['safety_goal']['id'])}: {escape(t['safety_goal']['description'])}</td>"
@@ -132,15 +140,16 @@ def record_body(r: dict) -> str:
                     for t in r.get("trace") or [])
     out = [f"<h2>{escape(r['record_id'])} {_verdict(r['verdict'])}</h2>",
            f"<div class=card>{escape(str(c.get('hazard')))}<br>{escape(str(c.get('safety_goal')))}<br>"
-           f"<span class=muted>expected {escape(str(c.get('expected_state')))} within {_ms(c.get('max_detect_ms'))}, "
+           f"<span class=muted>{expectation} "
            f"seed {escape(str(c.get('seed')))}, campaign {escape(str(c.get('status')))} · "
            f"guardian at injection: {escape(str(r.get('state_at_injection')))} · raw: "
            f"<code>{escape(r.get('raw_events', ''))}</code></span></div>"]
     if r.get("reasons"):
         out.append("<ul>" + "".join(f"<li class={escape(x['verdict'])}>{escape(x['text'])}</li>" for x in r["reasons"])
                    + "</ul>")
+    no_trace = "not applicable: a manual run proves no requirement" if observe else "not in the safety case"
     out.append("<h3>Trace</h3><div class=scroll><table><tr><th>Hazard</th><th>Safety goal</th><th>Requirement</th>"
-               f"</tr>{trace or '<tr><td colspan=3>not in the safety case</td></tr>'}</table></div>")
+               f"</tr>{trace or f'<tr><td colspan=3>{no_trace}</td></tr>'}</table></div>")
     det = "".join(f"<tr><td><code>{escape(f['code'])}</code></td><td>{_ts(f.get('at'))}</td><td>{_ms(f.get('latency_ms'))}</td>"
                   f"<td><code>{escape(str(f.get('msg_id') or '–'))}</code></td><td>{_ts(f.get('cleared_at'))}</td></tr>"
                   for f in d.get("faults", []))

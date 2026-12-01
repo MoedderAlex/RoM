@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Optional
 
 from rom_common import clock
 
-from .verdict import Observed, judge
+from .verdict import OBSERVED, Observed, judge
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")   # run_id becomes part of file names
 
@@ -186,7 +186,7 @@ def build_record(obs: Observed, j, w: Window) -> dict:
         "trace": obs.trace,
         "campaign": {k: start.get(k) for k in ("hazard", "safety_goal", "expected_state", "expected_faults",
                                                "tolerated_faults", "expected_verdict", "max_detect_ms", "seed",
-                                               "duration_s", "baseline")}
+                                               "duration_s", "baseline", "observe")}
                     | {"status": (obs.end or {}).get("status"), "error": (obs.end or {}).get("error")},
         "injected": obs.injected,
         "state_at_injection": obs.state_at_injection,
@@ -200,7 +200,7 @@ def build_record(obs: Observed, j, w: Window) -> dict:
                           for s in obs.states],
         "verdict": j.verdict,
         # a campaign may break the evidence chain on purpose (e.g. a hidden DTC): its FAIL is the expected outcome
-        "as_expected": j.verdict == (start.get("expected_verdict") or "PASS"),
+        "as_expected": j.verdict == OBSERVED if start.get("observe") else j.verdict == (start.get("expected_verdict") or "PASS"),
         "reasons": j.reasons,
         "raw_events": f"events.jsonl#L{w.first_line}-L{w.last_line}",
         "lines": [w.first_line, w.last_line],

@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
 # SPDX-License-Identifier: Apache-2.0
 # Made with Claude (Claude Code, Anthropic)
-from evidence_collector.verdict import FAIL, INCONCLUSIVE, PASS, Observed, judge
+from evidence_collector.verdict import FAIL, INCONCLUSIVE, OBSERVED, PASS, Observed, judge
 
 T0 = 10_000
 WARN, CRIT = "battery_guardian.over_temp_warning", "battery_guardian.over_temp_critical"
@@ -60,6 +60,25 @@ def test_missing_detection_and_state_fail():
 def test_a_fault_raised_before_the_injection_does_not_count_as_detection():
     j = judge(observed(faults=[fault(WARN, T0 - 1), fault(CRIT, T0 + 20_000)]))
     assert f"expected fault {WARN} was never raised" in texts(j)
+
+
+def observe_run(**kw):
+    return observed(start={"observe": True, "duration_s": 60}, injected=[], states=[], diagnostics={}, trace=[],
+                    faults=[fault(WARN, T0), fault(WARN, T0 + 2_000, "PASSED")], **kw)
+
+
+def test_observe_run_is_observed_not_judged_and_lists_what_was_raised():
+    j = judge(observe_run())
+    assert j.verdict == OBSERVED and j.reasons == []
+    assert j.detection["observed"] and j.detection["faults"] == [
+        {"code": WARN, "raised": True, "at": T0, "msg_id": f"m{T0}", "seq": None, "run_id": None, "cleared_at": T0 + 2_000}]
+
+
+def test_observe_run_that_did_not_complete_or_was_disturbed_is_inconclusive():
+    assert judge(observe_run(end=None)).verdict == INCONCLUSIVE
+    assert judge(observe_run(end={"status": "aborted", "error": "x"})).verdict == INCONCLUSIVE
+    j = judge(observe_run(interference=["other"]))
+    assert j.verdict == INCONCLUSIVE and "campaign other ran at the same time" in texts(j)[0]
 
 
 def test_false_alarm_fails_once_per_code():

@@ -90,9 +90,37 @@ their first beat), so run them against a stack that has been up for a few second
 `reorder` and `duplicate` are available but have no campaign of their own: the guardian does not detect them yet
 (roadmap, Guardian section), so there is no state to expect.
 
+## Manual test runs (observe campaigns)
+
+An **observe campaign** injects nothing: it tags the run, records for `duration_s` and ends. The evidence collector
+turns the window into one `OBSERVED` record (every fault, state change and OpenSOVD answer, not judged). Use it to test by
+hand, for example with the physical board: press the buttons, unplug it, warm the sensor.
+
+```yaml
+run_id: board-observe-01
+observe: true
+source: board          # simulator | board (default simulator): board does not reset the simulator
+duration_s: 300        # required: the recording window
+hazard: "manual run with the AZ3166"      # hazard / safety_goal are optional free text
+```
+
+An observe campaign takes no `faults`, `expected_*`, `tolerated_faults`, `max_detect_ms`, `expected_verdict` or
+`settle_s`, and `baseline` only with `source: simulator`. They live in `campaigns/manual/` and are named `manual/<name>`,
+so `list`, `make campaigns-all` and CI never run them.
+
+```bash
+make hw                                                      # the board feeds the stack
+make campaigns-manual                                        # list them
+make campaign C=manual/board_observe                         # record for 300 s
+make campaign C="manual/board_observe --duration 120"        # ... or for 120 s
+```
+
+The run id is stamped on the vss-uprotocol-client (`PUBLISHER_URL`), so the DTCs raised during the window carry it.
+The record is at `http://localhost:8082/ui/` and in the evidence bundle like any other.
+
 ## Log events
 
-`campaign_start` (hazard, safety_goal, expected_state, expected_faults, tolerated_faults, max_detect_ms, seed, baseline, faults), `fault_injected`,
+`campaign_start` (hazard, safety_goal, expected_state, expected_faults, tolerated_faults, max_detect_ms, seed, observe, baseline, faults), `fault_injected`,
 `fault_cleared` (`scheduled` / `campaign_end`), `fault_failed`, `campaign_end` (`completed` / `aborted` /
 `interrupted`). The runner does not judge the run: comparing the guardian's state (`…/1002/1/8006`) with
 `expected_state` and `max_detect_ms`, and checking `expected_faults` in OpenSOVD, is the

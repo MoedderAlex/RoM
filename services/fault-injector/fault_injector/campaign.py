@@ -17,6 +17,15 @@
     faults:
       - {at_s: 10, duration_s: 40, target: simulator, type: drift, cell: 1, params: {rate_c_per_s: 0.8}}
 
+An observe campaign (manual test run) injects nothing: it tags the run, records for duration_s and lets the evidence
+collector write an OBSERVED record. It judges nothing, so it takes no expected_* / max_detect_ms / faults:
+
+    run_id: board-observe-01
+    observe: true
+    source: board                       # optional; board = do not reset the simulator (the AZ3166 feeds the stack)
+    duration_s: 300                     # required: the recording window
+    hazard / safety_goal                # optional free text
+
 `target: simulator` faults (signal and source) go to the simulator API, `target: publisher` faults (transport) to
 the vss-uprotocol-client API, `target: dfm` faults (diagnostics: write_delay, drop_write) to the DFM bridge API. duration_s on a fault is optional: without it the fault lasts until the campaign ends.
 Fault parameters are checked by the services when the fault is injected.
@@ -30,6 +39,7 @@ import yaml
 from rom_common.contracts import FAULT_CODES, STATES
 
 CAMPAIGN_DIR = Path(__file__).parent / "campaigns"
+MANUAL_DIR = CAMPAIGN_DIR / "manual"   # observe campaigns: not part of `list`, `campaigns-all` or CI; name them manual/<name>
 EXPECTED_STATES = STATES + ("MITIGATING",)  # the guardian's internal state; the display shows it as CRITICAL
 FAULT_TYPES = {
     "simulator": ("stuck", "spike", "drift", "out_of_range", "dropout", "replay_interruption", "heartbeat_loss"),
@@ -39,6 +49,10 @@ FAULT_TYPES = {
 VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE")
 NO_CELL_TYPES = ("replay_interruption", "heartbeat_loss")   # whole-source simulator faults
 DEFAULT_SETTLE_S = 10.0
+SOURCES = ("simulator", "board")
+# keys that only make sense when something is injected and judged
+JUDGED_KEYS = ("faults", "expected_state", "expected_faults", "tolerated_faults", "max_detect_ms", "expected_verdict",
+               "settle_s")
 
 
 class CampaignError(ValueError):
@@ -73,7 +87,7 @@ class Campaign:
     seed: int
     hazard: str
     safety_goal: str
-    expected_state: str
+    expected_state: Optional[str]    # None in an observe campaign
     max_detect_ms: int
     duration_s: float
     faults: List[FaultStep]
@@ -81,6 +95,8 @@ class Campaign:
     expected_faults: List[str] = field(default_factory=list)
     expected_verdict: str = "PASS"
     tolerated_faults: List[str] = field(default_factory=list)
+    observe: bool = False
+    source: str = "simulator"
 
     def targets(self) -> set:
         return {f.target for f in self.faults}
@@ -151,13 +167,43 @@ def _fault(index: int, raw) -> FaultStep:
                      params, None if duration is None else _number(duration, f"{where}.duration_s", 0, False))
 
 
+def _observe(data: dict) -> "Campaign":
+    """An observe campaign: record for duration_s, inject nothing, judge nothing."""
+    judged = [k for k in JUDGED_KEYS if k in data]
+    if judged:
+        raise CampaignError(f"an observe campaign injects and judges nothing: remove {', '.join(judged)}")
+    if "duration_s" not in data:
+        raise CampaignError("an observe campaign needs duration_s (the recording window)")
+    source = data.get("source", "simulator")
+    if source not in SOURCES:
+        raise CampaignError(f"source must be one of {', '.join(SOURCES)}")
+    baseline = _baseline(data.get("baseline"))
+    if baseline and source == "board":
+        raise CampaignError("baseline drives the simulator: it does not apply to source: board")
+    seed = data.get("seed", 0)
+    if isinstance(seed, bool) or not isinstance(seed, int):
+        raise CampaignError("seed must be an integer")
+    text = {k: data.get(k, "") for k in ("hazard", "safety_goal")}
+    if not all(isinstance(v, str) for v in text.values()):
+        raise CampaignError("hazard and safety_goal must be text")
+    return Campaign(_text(data, "run_id"), seed, text["hazard"].strip(), text["safety_goal"].strip(), None, 0,
+                    _number(data["duration_s"], "duration_s", 0, False), [], baseline, observe=True, source=source)
+
+
 def parse(data) -> Campaign:
     if not isinstance(data, dict):
         raise CampaignError("a campaign is a YAML mapping")
     known = {"run_id", "seed", "hazard", "safety_goal", "expected_state", "expected_faults", "tolerated_faults", "max_detect_ms",
-             "expected_verdict", "duration_s", "settle_s", "baseline", "faults"}
+             "expected_verdict", "duration_s", "settle_s", "baseline", "faults", "observe", "source"}
     if set(data) - known:
         raise CampaignError(f"unknown keys {', '.join(sorted(set(data) - known))}")
+    observe = data.get("observe", False)
+    if not isinstance(observe, bool):
+        raise CampaignError("observe must be true or false")
+    if observe:
+        return _observe(data)
+    if "source" in data:
+        raise CampaignError("source is only for observe campaigns")
     if data.get("expected_verdict", "PASS") not in VERDICTS:
         raise CampaignError(f"expected_verdict must be one of {', '.join(VERDICTS)}")
     if data.get("expected_state") not in EXPECTED_STATES:
@@ -183,7 +229,7 @@ def parse(data) -> Campaign:
 
 
 def resolve(name_or_path: str) -> Path:
-    """A path, or the name of a bundled campaign (thermal_runaway or thermal_runaway.yaml)."""
+    """A path, or the name of a bundled campaign (thermal_runaway or thermal_runaway.yaml; manual/<name> for observe)."""
     path = Path(name_or_path)
     if path.is_file():
         return path
@@ -193,7 +239,10 @@ def resolve(name_or_path: str) -> Path:
     raise CampaignError(f"no campaign file {name_or_path!r} (bundled: {', '.join(bundled_names()) or 'none'})")
 
 
-def bundled_names() -> List[str]:
+def bundled_names(manual: bool = False) -> List[str]:
+    """Bundled campaigns; manual=True lists the observe campaigns instead, as manual/<name>."""
+    if manual:
+        return sorted(f"{MANUAL_DIR.name}/{p.stem}" for p in MANUAL_DIR.glob("*.yaml"))
     return sorted(p.stem for p in CAMPAIGN_DIR.glob("*.yaml"))
 
 

@@ -69,9 +69,17 @@ first one, and both runs become INCONCLUSIVE ("campaign X ran at the same time")
 | expected DTC not in OpenSOVD, not confirmed, or its `environment_data.run_id` is another run | FAIL |
 | campaign not in the safety case, or its `hazard` / `safety_goal` ids do not match it | INCONCLUSIVE |
 | another campaign ran at the same time | INCONCLUSIVE, even over a FAIL |
+| observe campaign (`observe: true`, a manual run: nothing injected on purpose) that completed | OBSERVED: recorded, not judged |
 
 FAIL wins over INCONCLUSIVE, no reasons is PASS. Latencies use the timestamps in the messages (all from the same host
 clock); the OpenSOVD visibility time (`diagnostics[].latency_ms`) is measured by the collector's polling (every 500 ms).
+
+**OBSERVED** is the verdict of a manual test run (for example with the physical board, `make campaign
+C=manual/board_observe`, see the [fault-injector](../fault-injector/README.md)). The record lists every fault edge, state
+change and OpenSOVD answer of the window, with `raw_events` and a verdict that `replay` / `verify` reproduce, but proves no
+requirement: it is not traced to the safety case, and it counts in the summary's `total` and `verdicts` only, not in the
+pass rate, the coverage or the detection times. An observe run that was aborted, did not end, or overlapped another
+campaign is INCONCLUSIVE like any other.
 
 ## Evidence record
 

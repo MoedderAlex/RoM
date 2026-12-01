@@ -70,6 +70,25 @@ def test_dtc_from_another_run_in_opensovd_fails(tmp_path):
     assert all(d["latency_ms"] is None for d in r["diagnostics"])
 
 
+def test_observe_run_is_recorded_and_reproduced_offline(tmp_path):
+    from evidence_collector import safety_case
+    from evidence_collector.replay import read_jsonl, replay, same
+
+    b = Bench(tmp_path)
+    b.at(0).state("MONITORING", "MONITORING", "temp ok")
+    b.campaign("campaign_start", observe=True, duration_s=60, hazard="manual run")
+    b.at(10_000).fault(WARN)
+    b.state("WARNING", "MONITORING", "button A")
+    b.at(60_000).campaign("campaign_end", status="completed")
+    b.at(70_000)
+    [r] = records(b)
+    assert (r["verdict"], r["reasons"], r["as_expected"]) == ("OBSERVED", [], True)
+    assert r["campaign"]["observe"] is True and [f["code"] for f in r["detection"]["faults"]] == [WARN]
+    assert [s["state"] for s in r["state_changes"]] == ["WARNING"]
+    [again] = replay(read_jsonl((tmp_path / "events.jsonl").read_text()), safety_case.load())
+    assert same(r, again)
+
+
 def test_false_alarm_fails(tmp_path):
     b = Bench(tmp_path)
     stale = {"code": "battery_guardian.signal_stale", "stage": "FAILED", "ts_ms": START_T + 40_000, "reason": "silent"}

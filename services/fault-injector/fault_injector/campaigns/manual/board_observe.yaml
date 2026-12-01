@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Made with Claude (Claude Code, Anthropic)
+# Manual test run with the physical board: nothing is injected, the stack just records for duration_s.
+# Press the buttons, unplug the board, warm the sensor: every fault, state change and OpenSOVD answer of the window ends
+# up in one OBSERVED evidence record. Run it with `make campaign C=manual/board_observe` (after `make hw`);
+# change the length with `make campaign C="manual/board_observe --duration 120"`.
+run_id: board-observe-01
+observe: true
+source: board          # the AZ3166 feeds the stack: the simulator is not reset
+duration_s: 300
+hazard: "manual run with the AZ3166"

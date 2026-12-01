@@ -158,6 +158,25 @@ def test_cli_list_and_dry_run(capsys):
     assert events[0]["event"] == "campaign_plan" and [e["action"] for e in events[1:]] == ["inject", "clear"]
 
 
+def test_observe_campaign_tags_the_run_injects_nothing_and_waits_out_the_window():
+    c = campaign.parse({"run_id": "obs", "observe": True, "source": "board", "duration_s": 30})
+    status, fake, logs = run(c, urls={"publisher": "http://pub"})
+    assert status == "completed"
+    assert fake.calls == [(0.0, "POST", "http://pub/run", {"run_id": "obs", "seed": 0})]   # the simulator is left alone
+    assert fake.t == 30.0
+    assert [e["event"] for e in logs] == ["campaign_start", "campaign_end"]
+    assert logs[0]["observe"] is True and logs[0]["faults"] == [] and logs[0]["duration_s"] == 30.0
+
+
+def test_cli_manual_campaign_list_and_duration_override(capsys):
+    assert main(["list", "--manual"]) == 0
+    assert capsys.readouterr().out.split() == ["manual/board_observe"]
+    assert main(["run", "manual/board_observe", "--duration", "5", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out.splitlines()[0])["duration_s"] == 5.0
+    assert main(["run", "thermal_runaway", "--duration", "5", "--dry-run"]) == 2    # only observe campaigns
+    assert "--duration" in capsys.readouterr().err
+
+
 def test_cli_errors_exit_2(capsys):
     assert main(["run", "no_such_campaign"]) == 2
     assert main(["run", "transport_drop"]) == 2      # needs a publisher URL

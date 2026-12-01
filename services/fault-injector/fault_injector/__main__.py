@@ -6,6 +6,7 @@
     rom-fault-injector list                          bundled campaigns
     rom-fault-injector run thermal_runaway           bundled name, or a path to your own YAML
     rom-fault-injector run my.yaml --dry-run         validate and print the timeline, inject nothing
+    rom-fault-injector run manual/board_observe      record for a while, inject nothing (manual test run)
 
 Signal and source faults go to the simulator API (SIMULATOR_URL, default http://127.0.0.1:8080), transport faults
 to the vss-uprotocol-client API (PUBLISHER_URL, needs FAULT_API_PORT there). Exit code 0 = completed.
@@ -13,6 +14,7 @@ With --uprotocol (or UP_CAMPAIGN_EVENTS=1) the campaign events also go out on up
 evidence collector (needs rom-uprotocol, see bus.py).
 """
 import argparse
+import dataclasses
 import os
 import sys
 from typing import Optional
@@ -28,19 +30,21 @@ DEFAULT_SIMULATOR_URL = "http://127.0.0.1:8080"
 def main(argv: Optional[list] = None) -> int:
     p = argparse.ArgumentParser(prog="rom-fault-injector", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="bundled campaigns")
+    sub.add_parser("list", help="bundled campaigns").add_argument(
+        "--manual", action="store_true", help="the observe campaigns for manual test runs instead")
     r = sub.add_parser("run", help="run a campaign")
     r.add_argument("campaign", help="bundled campaign name or path to a YAML file")
     r.add_argument("--simulator-url", default=os.environ.get("SIMULATOR_URL", DEFAULT_SIMULATOR_URL))
     r.add_argument("--publisher-url", default=os.environ.get("PUBLISHER_URL"))
     r.add_argument("--dfm-url", default=os.environ.get("DFM_URL"), help="DFM bridge fault API (diagnostic faults)")
+    r.add_argument("--duration", type=float, help="recording window in seconds (observe campaigns only)")
     r.add_argument("--dry-run", action="store_true", help="validate and print the timeline, inject nothing")
     r.add_argument("--uprotocol", action="store_true", default=os.environ.get("UP_CAMPAIGN_EVENTS", "").lower() in ("1", "true", "yes"),
                    help="also publish the campaign events over uProtocol (evidence collector input)")
     a = p.parse_args(argv)
 
     if a.command == "list":
-        print("\n".join(campaign.bundled_names()))
+        print("\n".join(campaign.bundled_names(a.manual)))
         return 0
 
     log = jsonlog.get_logger("fault-injector")
@@ -49,7 +53,12 @@ def main(argv: Optional[list] = None) -> int:
     except campaign.CampaignError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    urls = {"simulator": a.simulator_url.rstrip("/")}
+    if a.duration is not None:
+        if not c.observe or a.duration <= 0:
+            print("error: --duration is for observe campaigns and must be greater than 0", file=sys.stderr)
+            return 2
+        c = dataclasses.replace(c, duration_s=a.duration)
+    urls = {} if c.source == "board" else {"simulator": a.simulator_url.rstrip("/")}
     if a.publisher_url:
         urls["publisher"] = a.publisher_url.rstrip("/")
     if a.dfm_url:

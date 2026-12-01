@@ -47,6 +47,19 @@ def test_records_summary_and_events(client):
     assert client.get("/health").status_code == 503
 
 
+def test_observed_records_stay_out_of_pass_rate_and_coverage(tmp_path):
+    store = Store(tmp_path / "e.db", tmp_path / "ev")
+    store.save(record("r1@1"))
+    store.save({**record("obs@2", run_id="obs", verdict="OBSERVED", started_at=2000), "trace": [], "detection": {},
+                "campaign": {"observe": True, "duration_s": 60}})
+    c = TestClient(create_app(store, safety_case.DEFAULT_PATH.read_text()))
+    s = c.get("/evidence/summary").json()
+    assert s["total"] == 2 and s["verdicts"] == {"PASS": 1, "OBSERVED": 1}
+    assert s["pass_rate"] == 1.0 and s["coverage"] == {"SG1": {"PASS": 1}}
+    page = c.get("/ui/obs@2")
+    assert page.status_code == 200 and "nothing judged" in page.text and "not applicable" in page.text
+
+
 def test_bundle_has_only_the_referenced_lines_and_valid_checksums(client):
     resp = client.get("/evidence/bundle.zip")
     assert resp.status_code == 200 and 'filename="evidence-all.zip"' in resp.headers["content-disposition"]

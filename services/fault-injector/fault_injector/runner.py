@@ -4,7 +4,7 @@
 """Runs one campaign: tags the run, injects every fault at its time, clears it again, and logs the trail.
 
 Log events (JSON lines, all with the campaign's run_id, the raw material for the evidence collector):
-    campaign_start   hazard, safety_goal, expected_state, expected_faults, max_detect_ms, seed, duration_s,
+    campaign_start   hazard, safety_goal, expected_state, expected_faults, max_detect_ms, seed, duration_s, observe,
                      baseline, faults
     fault_injected   the step plus the id the service gave the fault
     fault_cleared    reason: scheduled | campaign_end
@@ -75,7 +75,7 @@ class Runner:
         self.log.log("campaign_start", hazard=c.hazard, safety_goal=c.safety_goal, expected_state=c.expected_state,
                      expected_faults=c.expected_faults, tolerated_faults=c.tolerated_faults, expected_verdict=c.expected_verdict,
                      max_detect_ms=c.max_detect_ms, seed=c.seed,
-                     duration_s=c.duration_s,
+                     duration_s=c.duration_s, observe=c.observe,
                      baseline=c.baseline, faults=[f.as_dict() for f in c.faults])
         try:
             for target, url in self.urls.items():   # new run: wave back to t=0, stale faults gone, logs tagged

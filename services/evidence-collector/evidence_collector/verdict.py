@@ -6,6 +6,8 @@
 Pure: no network, no clock, no files. Everything the rules need is in Observed (built by the correlator).
 
     no campaign_start / no campaign_end / aborted / nothing injected    INCONCLUSIVE (nothing else is judged)
+    observe campaign (manual run, nothing injected on purpose)           OBSERVED: recorded, not judged (an aborted or
+                                                                         interfered run is still INCONCLUSIVE)
     guardian not MONITORING when the first fault went in                 INCONCLUSIVE (the run proves nothing)
     expected fault never raised, or later than max_detect_ms             FAIL
     expected state never reached in time (WARNING / CRITICAL /           FAIL
@@ -23,7 +25,7 @@ Any FAIL wins over INCONCLUSIVE (except interference); no reasons at all is PASS
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-PASS, FAIL, INCONCLUSIVE = "PASS", "FAIL", "INCONCLUSIVE"
+PASS, FAIL, INCONCLUSIVE, OBSERVED = "PASS", "FAIL", "INCONCLUSIVE", "OBSERVED"
 REACHED_STATES = ("WARNING", "CRITICAL", "SENSOR_FAULT", "MITIGATING")   # must be reached after the fault
 HELD_STATES = ("CLEAR", "MONITORING")                                   # must be kept despite the fault
 HEALTHY_AT_INJECTION = ("MONITORING",)
@@ -71,6 +73,18 @@ def _first(items, after_ts: int, **match) -> Optional[dict]:
     return next((i for i in items if i["ts_ms"] >= after_ts and all(i.get(k) == v for k, v in match.items())), None)
 
 
+def _observed(obs: Observed) -> dict:
+    """What happened in an observe run, in the shape of a detection (without latencies: nothing was injected)."""
+    faults = []
+    for f in obs.faults:
+        if f["stage"] != "FAILED":
+            continue
+        healed = _first(obs.faults, f["ts_ms"], code=f["code"], stage="PASSED")
+        faults.append({"code": f["code"], "raised": True, "at": f["ts_ms"], "msg_id": f.get("msg_id"),
+                       "seq": f.get("seq"), "run_id": f.get("run_id"), "cleared_at": healed["ts_ms"] if healed else None})
+    return {"t0": obs.start_ts, "max_detect_ms": 0, "faults": faults, "state": None, "observed": True}
+
+
 def judge(obs: Observed) -> Judgement:
     reasons = _Reasons()
     for other in obs.interference:
@@ -79,15 +93,18 @@ def judge(obs: Observed) -> Judgement:
     if obs.start is None:
         reasons.inconclusive("no campaign_start: the collector did not see the campaign begin")
         return Judgement(reasons.verdict(contaminated), reasons)
+    observe = bool(obs.start.get("observe"))
     if obs.end is None:
         reasons.inconclusive("campaign_end never arrived")
     elif obs.end.get("status") != "completed":
         error = f": {obs.end['error']}" if obs.end.get("error") else ""
         reasons.inconclusive(f"campaign {obs.end.get('status')}{error}")
-    if not obs.injected:
+    if not obs.injected and not observe:
         reasons.inconclusive("no fault was injected")
     if len(reasons) > len(obs.interference):
         return Judgement(reasons.verdict(), reasons)
+    if observe:
+        return Judgement(INCONCLUSIVE if contaminated else OBSERVED, reasons, _observed(obs))
 
     t0 = min(i["ts_ms"] for i in obs.injected)
     limit = int(obs.start.get("max_detect_ms") or 0)

@@ -100,12 +100,44 @@ def test_not_a_mapping():
 def test_every_bundled_campaign_is_valid_and_run_ids_are_unique():
     names = campaign.bundled_names()
     assert len(names) >= 6
+    assert "manual/board_observe" not in names and not any("/" in n for n in names)   # observe runs stay out of the sweeps
     loaded = [campaign.load(n) for n in names]
     assert len({c.run_id for c in loaded}) == len(loaded)
     assert any("publisher" in c.targets() for c in loaded) and any(len(c.faults) > 1 for c in loaded)
     # every campaign names the DTCs the evidence must show, except a negative one (no fault, stays MONITORING)
     assert all(c.expected_faults or c.expected_state == "MONITORING" for c in loaded)
     assert any(not c.expected_faults for c in loaded)
+
+
+OBSERVE = {"run_id": "obs", "observe": True, "duration_s": 60}
+
+
+def test_observe_campaign_records_without_faults_or_expectations():
+    c = campaign.parse(OBSERVE)
+    assert (c.observe, c.source, c.faults, c.expected_state, c.max_detect_ms, c.duration_s) == \
+        (True, "simulator", [], None, 0, 60.0)
+    assert campaign.parse({**OBSERVE, "source": "board", "hazard": " manual "}).hazard == "manual"
+    manual = campaign.load("manual/board_observe")
+    assert manual.observe and manual.source == "board" and manual.duration_s > 0
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"duration_s": None}, "duration_s"), ({"faults": BASE["faults"]}, "judges nothing"),
+    ({"expected_state": "CRITICAL"}, "judges nothing"), ({"max_detect_ms": 5000}, "judges nothing"),
+    ({"source": "kuksa"}, "source"), ({"source": "board", "baseline": {"min_c": 25, "max_c": 32}}, "baseline"),
+    ({"observe": "yes"}, "observe"), ({"duration_s": 0}, "duration_s"), ({"hazard": 3}, "hazard"),
+])
+def test_invalid_observe_campaigns(change, message):
+    data = {**OBSERVE, **change}
+    if data["duration_s"] is None:
+        del data["duration_s"]
+    with pytest.raises(CampaignError, match=message):
+        campaign.parse(data)
+
+
+def test_source_is_only_for_observe_campaigns():
+    with pytest.raises(CampaignError, match="only for observe"):
+        campaign.parse(with_(source="board"))
 
 
 def test_expected_faults_are_optional_deduplicated_and_checked_against_the_catalog():
