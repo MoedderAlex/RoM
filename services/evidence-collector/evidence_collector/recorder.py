@@ -14,6 +14,7 @@ points to exactly those lines. A crash in the correlator never loses a message.
     cells        up://…/1001/1/8002             parse_cells_msg         on_other
     heartbeat    up://…/1001/1/8004             parse_heartbeat_msg     on_other
     sovd         (the collector's own OpenSOVD answers, record_sovd)    on_other
+    sovd_list    (the fault-list snapshots, record_sovd_list)           on_other
 
 The OpenSOVD answers are recorded too, so events.jsonl alone is enough to judge a run again (replay.py).
 """
@@ -84,6 +85,15 @@ class Recorder:
             line = self._write("sovd", json.dumps({"code": code, **result}, default=str), None, None)
             self.correlator.on_other(line)
             return result
+
+    def record_sovd_list(self, result: dict) -> dict:
+        """Write a fault-list snapshot as a `sovd_list` line, tagged with the collector's clock (`taken_at`), and hand
+        it back. The tag tells a stale DTC from one of this run, so the DFM need not be reset between runs."""
+        with self._lock:
+            snapshot = {**result, "taken_at": self._now()}
+            line = self._write("sovd_list", json.dumps(snapshot, default=str), None, None)
+            self.correlator.on_other(line)
+            return snapshot
 
     def _write(self, topic: str, text: str, msg_id: Optional[str], error: Optional[str]) -> int:
         rx = self._now()

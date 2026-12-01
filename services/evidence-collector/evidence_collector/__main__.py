@@ -69,7 +69,8 @@ def main(argv: Optional[list] = None) -> int:
     # every OpenSOVD answer is recorded in events.jsonl (topic "sovd"), so a run can be judged again offline
     correlator = Correlator(store.save, lambda code: recorder.record_sovd(code, sovd.check(code)), case, log,
                             grace_ms=cfg.grace_ms,
-                            diag_timeout_ms=cfg.diag_timeout_ms, end_timeout_ms=cfg.end_timeout_ms)
+                            diag_timeout_ms=cfg.diag_timeout_ms, end_timeout_ms=cfg.end_timeout_ms,
+                            sovd_list=lambda: recorder.record_sovd_list(sovd.faults()))
     recorder = Recorder(cfg.events_path, store, correlator, log)
     transport = make_transport(uris.evidence_collector_uri())   # keep a reference, or the Zenoh session closes
     keys = subscribe(transport, recorder)

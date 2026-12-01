@@ -127,6 +127,21 @@ def report_html(records: List[dict], title: str = "Evidence report", link=None) 
     return _page(title, head + cov_table + rerun_table + table + details)
 
 
+def _snapshot_table(title: str, s: Optional[dict]) -> str:
+    """The OpenSOVD fault list at one moment; taken_at tells which DTCs were already there before the run."""
+    if not s:
+        return ""
+    head = f"<h3>{title} <span class=muted>taken {_ts(s.get('taken_at'))}</span></h3>"
+    if not s.get("ok"):
+        return head + f"<p>not available: {escape(str(s.get('error')))}</p>"
+    rows = "".join(f"<tr><td><code>{escape(str(f.get('code')))}</code></td><td>{escape(str(f.get('severity')))}</td>"
+                   f"<td>{escape(str((f.get('status') or {}).get('mask')))}</td>"
+                   f"<td>{escape(str(f.get('occurrence_counter')))}</td><td>{escape(str(f.get('first_occurrence')))}</td>"
+                   f"<td>{escape(str(f.get('last_occurrence')))}</td></tr>" for f in s.get("faults", []))
+    return (head + "<div class=scroll><table><tr><th>DTC</th><th>Severity</th><th>Status</th><th>Count</th>"
+            f"<th>First</th><th>Last</th></tr>{rows or '<tr><td colspan=6>no faults</td></tr>'}</table></div>")
+
+
 def record_body(r: dict) -> str:
     c, d, m = r.get("campaign") or {}, r.get("detection") or {}, r.get("mitigation") or {}
     observe = bool(c.get("observe"))
@@ -166,6 +181,8 @@ def record_body(r: dict) -> str:
                    f"<td>{escape(str(x.get('error') or x.get('note') or ''))}</td></tr>" for x in r.get("diagnostics", []))
     out.append("<h3>Diagnostics (OpenSOVD)</h3><div class=scroll><table><tr><th>DTC</th><th>Visible</th><th>Confirmed</th>"
                f"<th>run_id</th><th>Visible after</th><th>Note</th></tr>{diag}</table></div>")
+    out.append(_snapshot_table("OpenSOVD faults before the run", r.get("diagnostics_before")))
+    out.append(_snapshot_table("OpenSOVD faults after the run", r.get("diagnostics_after")))
     timeline = sorted([(i["ts_ms"], "injected" if not i.get("failed") else "inject failed",
                         f"{i.get('target')} {i.get('type')} {i.get('cells') or ''}") for i in r.get("injected", [])]
                       + [(f["ts_ms"], f["stage"], f"{f['code']} ({f.get('reason')})") for f in r.get("fault_events", [])]

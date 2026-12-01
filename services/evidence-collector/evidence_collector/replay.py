@@ -9,7 +9,8 @@
 
 The recorded lines go through the same parser, correlator and verdict rules as live. The collector's clock is the
 lines' rx_ts_ms, ticks every TICK_MS in between, and OpenSOVD is the recorded answers (topic "sovd"): at a tick the
-correlator gets the newest answer recorded up to that moment. A run is "the same" when its verdict and reasons are;
+correlator gets the newest answer recorded up to that moment. The fault-list snapshots of a run (topic "sovd_list")
+are handed back in the order they were taken. A run is "the same" when its verdict and reasons are;
 the OpenSOVD visibility time may differ by one tick, the latencies from message timestamps do not.
 """
 import hashlib
@@ -40,13 +41,22 @@ def replay(entries: Iterable[dict], case, grace_ms: int = 5000, diag_timeout_ms:
            end_timeout_ms: int = 30000) -> List[dict]:
     """Evidence records of every run in `entries` (events.jsonl lines as dicts), in the order they closed."""
     records, clock, answers = [], _Clock(), defaultdict(list)   # code -> [(rx_ts_ms, answer)]
+    entries = sorted(entries, key=lambda e: e["line"])
+    # The correlator asks for a fault-list snapshot when a run opens and when it closes, and each ask was recorded as
+    # one `sovd_list` line in the same order: the k-th ask gets the k-th recorded snapshot.
+    snapshots = iter(e["payload"] if isinstance(e["payload"], dict) else json.loads(e["payload"])
+                     for e in entries if e["topic"] == "sovd_list")
 
     def sovd(code: str) -> dict:
         found = [a for t, a in answers[code] if t <= clock.t]
         return dict(found[-1]) if found else {"url": None, **NO_ANSWER}
 
+    def sovd_list() -> dict:
+        return next(snapshots, None) or {"ok": False, "error": "no recorded OpenSOVD fault list", "faults": [],
+                                         "taken_at": clock.t}
+
     c = Correlator(records.append, sovd, case, now=clock, grace_ms=grace_ms, diag_timeout_ms=diag_timeout_ms,
-                   end_timeout_ms=end_timeout_ms)
+                   end_timeout_ms=end_timeout_ms, sovd_list=sovd_list)
 
     def advance(to: int) -> None:
         if clock.t is None:
@@ -58,7 +68,7 @@ def replay(entries: Iterable[dict], case, grace_ms: int = 5000, diag_timeout_ms:
         clock.t = to
 
     pending_sovd = False
-    for e in sorted(entries, key=lambda e: e["line"]):
+    for e in entries:
         if pending_sovd and e["rx_ts_ms"] > clock.t:   # the live tick that asked OpenSOVD: ask again, same moment
             c.tick()
             pending_sovd = False
@@ -69,6 +79,9 @@ def replay(entries: Iterable[dict], case, grace_ms: int = 5000, diag_timeout_ms:
             answers[answer.pop("code")].append((e["rx_ts_ms"], answer))
             c.on_other(e["line"])
             pending_sovd = True
+            continue
+        if e["topic"] == "sovd_list":     # already handed out through sovd_list(); only the run's line range moves
+            c.on_other(e["line"])
             continue
         item, _ = parse(e["topic"], payload)
         route(c, e["topic"], item, e["line"])

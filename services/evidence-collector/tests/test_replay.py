@@ -64,6 +64,20 @@ def test_opensovd_answers_are_recorded_inside_the_run(tmp_path):
     assert {e["payload"]["code"] for e in sovd} >= {CRIT} and all("visible" in e["payload"] for e in sovd)
 
 
+def test_fault_list_snapshots_are_recorded_inside_the_run_and_replayed_unchanged(tmp_path):
+    b = live(tmp_path)
+    [r] = b.store.records()
+    first, last = r["lines"]
+    snaps = [e for e in b.store.events(first - 1, 10_000, last) if e["topic"] == "sovd_list"]
+    assert [e["payload"]["taken_at"] for e in snaps] == [r["diagnostics_before"]["taken_at"],
+                                                         r["diagnostics_after"]["taken_at"]]
+    assert r["diagnostics_before"]["faults"] == []       # nothing was raised yet: a clean start without any reset
+    assert {f["code"] for f in r["diagnostics_after"]["faults"]} >= {CRIT}
+    assert r["diagnostics_before"]["taken_at"] <= r["started_at"] < r["diagnostics_after"]["taken_at"]
+    [again] = replay(read_jsonl((tmp_path / "events.jsonl").read_text()), safety_case.load())
+    assert (again["diagnostics_before"], again["diagnostics_after"]) == (r["diagnostics_before"], r["diagnostics_after"])
+
+
 def _bundle(tmp_path):
     b = live(tmp_path)
     data = bundle.build("t", b.store.records(), lambda a, z: b.store.events(a - 1, z - a + 1, z),

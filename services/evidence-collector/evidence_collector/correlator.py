@@ -51,13 +51,16 @@ class Window:
     diagnostics: Dict[str, dict] = field(default_factory=dict)
     interference: List[str] = field(default_factory=list)      # other run_ids seen while this window was open
     context_lines: List[int] = field(default_factory=list)     # lines before first_line the verdict needs (state)
+    before: Optional[dict] = None                              # OpenSOVD fault list when the window opened
+    after: Optional[dict] = None                               # ... and when it closed
 
 
 class Correlator:
     def __init__(self, save: Callable[[dict], None], sovd_check: Callable[[str], dict], safety_case, log=None,
                  now: Callable[[], int] = clock.now_ms, grace_ms: int = 5000, diag_timeout_ms: int = 5000,
-                 end_timeout_ms: int = 30000):
+                 end_timeout_ms: int = 30000, sovd_list: Optional[Callable[[], dict]] = None):
         self._save, self._sovd, self._case, self._log, self._now = save, sovd_check, safety_case, log, now
+        self._sovd_list = sovd_list
         self.grace_ms, self.diag_timeout_ms, self.end_timeout_ms = grace_ms, diag_timeout_ms, end_timeout_ms
         self.window: Optional[Window] = None
         self.state: Optional[dict] = None            # latest guardian state, also between campaigns
@@ -81,6 +84,7 @@ class Correlator:
             if previous is not None:
                 self._interfere(self.window, previous)
             self._emit("window_opened", run_id=run_id)
+            self.window.before = self._snapshot()
             return
         w = self.window
         if w is None or w.run_id != run_id:
@@ -161,6 +165,7 @@ class Correlator:
         for code in w.start.get("expected_faults") or []:
             if code not in w.diagnostics:    # never raised, or still pending: record what OpenSOVD shows now
                 w.diagnostics[code] = {**self._sovd(code), "latency_ms": None}   # (still inside the window's lines)
+        w.after = self._snapshot()
         self.window = None
         trace, trace_errors = self._case.trace(w.run_id, w.start.get("hazard", ""), w.start.get("safety_goal", ""))
         obs = Observed(w.run_id, w.start, w.start_ts, w.injected, w.end, w.faults, w.states, w.state_at_injection,
@@ -170,6 +175,15 @@ class Correlator:
         self._emit("verdict", run_id=w.run_id, record_id=record["record_id"], verdict=j.verdict,
                    reasons=[r["text"] for r in j.reasons])
         self._save(record)
+
+    def _snapshot(self) -> Optional[dict]:
+        """The OpenSOVD fault list now (recorded in events.jsonl, so replay gets the same one); never raises."""
+        if self._sovd_list is None:
+            return None
+        try:
+            return self._sovd_list()
+        except Exception as e:   # a snapshot is context for the reader, it must not cost the verdict
+            return {"ok": False, "error": repr(e), "faults": [], "taken_at": self._now()}
 
     def _emit(self, event: str, **fields) -> None:
         if self._log is not None:
@@ -193,6 +207,8 @@ def build_record(obs: Observed, j, w: Window) -> dict:
         "detection": j.detection,
         "mitigation": j.mitigation,
         "diagnostics": [{"code": c, **d} for c, d in obs.diagnostics.items()],
+        "diagnostics_before": w.before,   # OpenSOVD fault list at window open / close, each tagged `taken_at` (epoch ms)
+        "diagnostics_after": w.after,
         "unexpected_faults": j.unexpected_faults,
         "interference": obs.interference,
         "fault_events": obs.faults,

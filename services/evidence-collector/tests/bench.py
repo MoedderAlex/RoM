@@ -39,6 +39,14 @@ class FakeSovd:
             return {"url": code, "visible": False, "confirmed": False, "run_id": None, "error": "HTTP 404"}
         return {"url": code, "visible": True, "confirmed": True, "run_id": self.run_id, "status": {}, "error": None}
 
+    def faults(self):
+        """The fault list: every DTC the guardian raised so far, once OpenSOVD shows it."""
+        shown = [c for c, at in self.raised.items() if self.clock() >= at + self.delay_ms]
+        return {"url": "faults", "ok": True, "error": None,
+                "faults": [{"code": c, "severity": 4, "status": {"mask": "0x8"}, "occurrence_counter": 1,
+                            "first_occurrence": "2026-10-07T09:16:15Z", "last_occurrence": "2026-10-07T09:16:15Z"}
+                           for c in shown]}
+
 
 class Bench:
     def __init__(self, tmp_path, sovd_delay_ms=300, sovd_run_id=RUN):
@@ -47,7 +55,8 @@ class Bench:
         self.store = Store(tmp_path / "evidence.db", tmp_path / "evidence")
         self.correlator = Correlator(self.store.save,
                                      lambda code: self.recorder.record_sovd(code, self.sovd.check(code)),
-                                     safety_case.load(), now=self.clock, grace_ms=5000, diag_timeout_ms=5000)
+                                     safety_case.load(), now=self.clock, grace_ms=5000, diag_timeout_ms=5000,
+                                     sovd_list=lambda: self.recorder.record_sovd_list(self.sovd.faults()))
         self.recorder = Recorder(tmp_path / "events.jsonl", self.store, self.correlator, now=self.clock)
 
     def at(self, offset_ms):

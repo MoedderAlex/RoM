@@ -84,6 +84,20 @@ def test_html_pages(client):
     assert "r2@2" in client.get("/ui/r2@2").text and client.get("/ui/nope").status_code == 404
 
 
+def test_record_page_shows_the_fault_list_snapshots():
+    from evidence_collector.report import record_body
+
+    fault = {"code": "battery_guardian.cell1.signal_stuck", "severity": 4, "status": {"mask": "0xAB"},
+             "occurrence_counter": 3, "first_occurrence": "2026-10-07T09:16:15Z", "last_occurrence": "2026-10-07T09:16:18Z"}
+    page = record_body({**record("r1@1"), "diagnostics_before": {"ok": True, "faults": [], "taken_at": 1_000},
+                        "diagnostics_after": {"ok": True, "faults": [fault], "taken_at": 9_000}})
+    assert "OpenSOVD faults before the run" in page and "no faults" in page
+    assert "OpenSOVD faults after the run" in page and "battery_guardian.cell1.signal_stuck" in page
+    assert "2026-10-07T09:16:18Z" in page and "1970-01-01 00:00:09.000Z" in page
+    down = record_body({**record("r1@1"), "diagnostics_after": {"ok": False, "error": "HTTP 503", "faults": []}})
+    assert "not available: HTTP 503" in down
+
+
 def test_sovd_answer_is_interpreted_and_an_unreachable_server_is_a_result():
     body = {"item": {"code": "c", "status": {"confirmed_dtc": True}}, "environment_data": {"run_id": "r1"}}
     r = interpret(body, {})
@@ -92,6 +106,20 @@ def test_sovd_answer_is_interpreted_and_an_unreachable_server_is_a_result():
     down = SovdClient("http://127.0.0.1:9/sovd", "battery_guardian", timeout_s=0.5).check("battery_guardian.x")
     assert down["visible"] is False and down["error"].startswith("OpenSOVD unreachable")
     assert down["url"] == "http://127.0.0.1:9/sovd/v1/apps/battery_guardian/faults/battery_guardian.x"
+
+
+def test_fault_list_keeps_when_and_how_often_and_an_unreachable_server_is_a_result():
+    from evidence_collector.sovd import interpret_list
+
+    item = {"code": "c", "severity": 4, "status": {"mask": "0xAB"}, "occurrence_counter": 10, "aging_counter": 0,
+            "healing_counter": 0, "first_occurrence": "2026-10-07T09:16:15Z", "last_occurrence": "2026-10-07T09:16:18Z",
+            "fault_name": "dropped"}
+    r = interpret_list({"items": [item, "junk"]}, {"ok": False, "faults": []})
+    assert r["ok"] and r["faults"] == [{k: v for k, v in item.items() if k != "fault_name"}]
+    assert interpret_list({"item": {}}, {"ok": False, "faults": []})["error"] == "answer without items"
+    down = SovdClient("http://127.0.0.1:9/sovd", "battery_guardian", timeout_s=0.5).faults()
+    assert down["ok"] is False and down["faults"] == [] and down["error"].startswith("OpenSOVD unreachable")
+    assert down["url"] == "http://127.0.0.1:9/sovd/v1/apps/battery_guardian/faults"
 
 
 def test_rerun_consistency(client):

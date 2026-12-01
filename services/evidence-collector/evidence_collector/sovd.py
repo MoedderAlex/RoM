@@ -7,6 +7,7 @@ check(code) -> {"url", "visible", "confirmed", "run_id", "status", "error"}; nev
 OpenSOVD is a result (visible False + error) and becomes a FAIL in the verdict.
 
     GET <SOVD_URL>/v1/apps/<SOVD_APP>/faults/<code>  ->  {"item": Fault, "environment_data": {..., "run_id"}}
+    GET <SOVD_URL>/v1/apps/<SOVD_APP>/faults         ->  {"items": [Fault]}   faults(): the snapshots before / after a run
 
 confirmed = the DTC status says the test failed since the last clear (confirmed_dtc or test_failed_since_last_clear);
 run_id comes from the DFM record's environment data, which the guardian fills from the cell message behind the edge.
@@ -37,6 +38,35 @@ class SovdClient:
             result["error"] = f"OpenSOVD unreachable: {e}"
             return result
         return interpret(body, result)
+
+    def faults(self) -> dict:
+        """The whole fault list of the app (GET .../faults), for the snapshots before and after a run."""
+        url = f"{self.base_url}/v1/apps/{self.app}/faults"
+        result = {"url": url, "ok": False, "error": None, "faults": []}
+        try:
+            with urllib.request.urlopen(url, timeout=self.timeout_s) as r:
+                body = json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            result["error"] = f"HTTP {e.code}"
+            return result
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            result["error"] = f"OpenSOVD unreachable: {e}"
+            return result
+        return interpret_list(body, result)
+
+
+SNAPSHOT_FIELDS = ("code", "severity", "status", "occurrence_counter", "aging_counter", "healing_counter",
+                   "first_occurrence", "last_occurrence")
+
+
+def interpret_list(body, result: dict) -> dict:
+    """Fill result from a GET .../faults answer: the fields that tell when and how often each DTC occurred."""
+    items = body.get("items") if isinstance(body, dict) else None
+    if not isinstance(items, list):
+        result["error"] = "answer without items"
+        return result
+    result.update(ok=True, faults=[{k: i.get(k) for k in SNAPSHOT_FIELDS} for i in items if isinstance(i, dict)])
+    return result
 
 
 def interpret(body, result: dict) -> dict:

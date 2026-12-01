@@ -95,10 +95,17 @@ campaign is INCONCLUSIVE like any other.
  "diagnostics": [{"code": "battery_guardian.over_temp_critical", "url": "http://opensovd:7690/sovd/v1/apps/battery_guardian/faults/...",
                   "visible": true, "confirmed": true, "run_id": "thermal-runaway-01", "latency_ms": 461}],
  "unexpected_faults": [], "interference": [], "reasons": [],
+ "diagnostics_before": {"ok": true, "taken_at": 1791000000000, "faults": [{"code": "...", "severity": 4, "status": {...}, "occurrence_counter": 10, "first_occurrence": "...", "last_occurrence": "..."}]},
+ "diagnostics_after": {"ok": true, "taken_at": 1791000071000, "faults": [...]},
  "raw_events": "events.jsonl#L2604-L3447"}
 ```
 
 One record per execution (`run_id@start time`), so reruns of the same campaign (e.g. remote reruns) sit side by side.
+`diagnostics_before` / `diagnostics_after` are the whole OpenSOVD fault list (`GET .../faults`) when the run opened and
+when it closed, each tagged with `taken_at` (epoch ms, the collector's clock) next to the DTCs' own first / last
+occurrence. A DTC that is already in `diagnostics_before`, or whose `last_occurrence` is older than the run, is not from
+this run: the DFM does not have to be reset between runs. An unreachable OpenSOVD gives `"ok": false` with the error. The
+snapshots are recorded in `events.jsonl` as `sovd_list` lines, so `replay` hands the same ones back.
 `raw_events` points to the exact lines of `events.jsonl` behind the verdict (`context_lines`: the guardian state from
 before the run, the precondition); `msg_id`s are uProtocol message ids. Those lines, OpenSOVD answers included, are
 enough to reach the same verdict again: `verify` does exactly that.
