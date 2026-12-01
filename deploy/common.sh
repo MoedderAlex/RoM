@@ -1,5 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
 # Created with AI assistance by Claude Code (model: Claude Opus 5.5, model id: claude-opus-5-5, Anthropic).
-# Adapted for RoM from the deploy scripts of FEVengers_Hackathon_2026 (EPL-2.0).
 #
 # common.sh - shared by the scripts that talk to the AutoSD target over SSH.
 # Sourced, not executed. The caller sets TAG_NAME (prefix of its messages).

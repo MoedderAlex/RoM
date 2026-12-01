@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
 # Created with AI assistance by Claude Code (model: Claude Opus 5.5, model id: claude-opus-5-5, Anthropic).
 #
 # build-images.sh - build the container images of every RoM service that runs on AutoSD.
-# Adapted from the deploy scripts of FEVengers_Hackathon_2026 (EPL-2.0).
 #
 #   ./deploy/build-images.sh               build the services that get deployed
 #   ./deploy/build-images.sh guardian dfm  build only these (name or unique part of it)

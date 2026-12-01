@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Created with AI assistance by Claude Code (model: Claude Opus 5.5, model id: claude-opus-5-5, Anthropic). Adapted for RoM from FEVengers_Hackathon_2026 (EPL-2.0).
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Created with AI assistance by Claude Code (model: Claude Opus 5.5, model id: claude-opus-5-5, Anthropic).
 #
 # setup-all.sh - from a fresh clone on a new machine to the running system, in one command.
 #

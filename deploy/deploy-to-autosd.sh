@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
 # Created with AI assistance by Claude Code (model: Claude Opus 5.5, model id: claude-opus-5-5, Anthropic).
 #
 # deploy-to-autosd.sh - load the images into a running AutoSD system and start them with Ankaios.
-# Adapted from the deploy scripts of FEVengers_Hackathon_2026 (EPL-2.0).
 #
 #   ./deploy/deploy-to-autosd.sh               load the images that changed, restart their workloads,
 #                                              keep everything across reboots

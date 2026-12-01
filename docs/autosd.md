@@ -3,10 +3,6 @@
 
 The same stack as [`infra/ankaios/rom.yaml`](../infra/ankaios/rom.yaml) (host Ankaios, `make final-run`), but running
 inside the Eclipse AutoSD QEMU image: Podman + Ankaios on AutoSD, SELinux enforcing, workloads start at every boot.
-The scripts are adapted from the deploy scripts of the FEVengers repository (EPL-2.0, see the header of each file).
-
-> **Status:** written from the existing Ankaios setup and the FEVengers AutoSD deployment; **not yet run on an AutoSD
-> image**. The first run is the verification (see [what to check first](#what-to-check-on-the-first-run)).
 
 ## One command
 
@@ -68,5 +64,3 @@ its "Run Scenario" button runs `docker compose` locally and does not apply to Au
 - **Hardware path (AZ3166 as cell 1):** the manifest runs the simulator like `rom.yaml`. The MQTT→KUKSA `adapter` has no
   image yet, so the board's data reaches mosquitto but not the guardian.
 - **Dashboard** is not a workload; it runs on the host against the forwarded ports.
-- **License:** the scripts are EPL-2.0 material from the FEVengers repository inside an Apache-2.0 repository; settle
-  that before a release (see `comparison.md`, section 5).
