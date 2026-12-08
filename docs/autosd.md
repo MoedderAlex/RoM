@@ -22,7 +22,8 @@ Every step skips what is already done. Needs a Linux host with KVM, internet, an
 | 5 | `deploy/build-images.sh` (`make autosd-images`) | builds `localhost/rom/<service>:dev` for the 8 services, writes `build/images/<service>.tar` |
 | 6 | `deploy/deploy-to-autosd.sh` (`make autosd-deploy`) | creates network + volumes, loads changed images, applies [`rom-autosd.yaml`](../infra/ankaios/rom-autosd.yaml), makes it the startup manifest |
 
-Other commands: `deploy/deploy-to-autosd.sh status | check | sync | clear-faults | reset [--yes]`,
+Other commands: `make autosd-restart` (= `deploy/deploy-to-autosd.sh --restart`, restarts every workload, also those whose image
+did not change), `deploy/deploy-to-autosd.sh status | check | sync | clear-faults | reset [--yes]`,
 `autosd/autosd.sh status | ssh | stop`.
 
 ## What differs from `rom.yaml`

@@ -15,13 +15,13 @@ safety_requirements: [{id: SR-01, safety_goal: SG1, description: raise, campaign
 
 def test_bundled_safety_case_is_valid():
     case = safety_case.load()
-    assert set(case.goals) == {f"SG{i}" for i in range(1, 10)} and len(case.requirements) == 11
+    assert set(case.goals) == {f"SG{i}" for i in range(1, 10)} and len(case.requirements) == 14
 
 
 def test_every_bundled_campaign_is_traced_and_matches_its_hazard_and_goal():
     campaign = pytest.importorskip("fault_injector.campaign")
     case = safety_case.load()
-    for name in campaign.bundled_names():
+    for name in campaign.bundled_names() + campaign.bundled_names(hardware=True):
         c = campaign.load(name)
         trace, errors = case.trace(c.run_id, c.hazard, c.safety_goal)
         assert trace, f"{name}: run_id {c.run_id} is in no safety requirement"

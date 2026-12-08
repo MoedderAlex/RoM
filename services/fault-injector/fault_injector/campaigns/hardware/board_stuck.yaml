@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Made with Claude Sonnet 5.5 (Anthropic)
+# Judged run with the physical AZ3166 (cell 1), the simulator keeps cells 2-4: run `make hw`, then
+# `make campaign C=hardware/board_stuck` and hold the button the runner asks for.
+# Hold A: the board keeps publishing, but its value and seq are frozen. The guardian must name cell 1 stuck after
+# STUCK_S = 10 s and keep the pack monitored on the other cells.
+run_id: board-stuck-01
+seed: 7
+hazard: "H2: the physical board's temperature sensor freezes and hides a developing fault"
+safety_goal: "SG2: detect a stuck signal within 10 s and stop trusting it, without disarming the pack warning"
+expected_state: MONITORING
+expected_faults: [battery_guardian.cell1.signal_stuck]
+max_detect_ms: 13000            # STUCK_S = 10 s plus the chain and the operator's reaction
+baseline: {min_c: 25, max_c: 32, period_s: 120}   # calm cells 2-4: only the board moves the guardian
+faults:
+  - {at_s: 5, duration_s: 20, target: board, type: stuck}

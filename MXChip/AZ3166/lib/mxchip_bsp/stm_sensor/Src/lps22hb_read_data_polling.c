@@ -136,11 +136,16 @@ Sensor_StatusTypeDef lps22hb_config(void)
   return ret;
 }
 
-static uint32_t timeout = 5;
+/* Last known-good reading, returned for a value whose raw I2C read failed. */
+static lps22hb_t last_good_reading = {0};
+
 lps22hb_t lps22hb_data_read(void)
 {
-  lps22hb_t reading = {0};
-    uint8_t reg;
+  lps22hb_t reading = last_good_reading;
+  uint8_t reg = 0;
+  /* Local, not static: a static timeout ran out after a few calls and the readiness check became a no-op. */
+  uint32_t timeout = 5;
+
     /* Read output only if new value is available */
     while((reg!=1) && (timeout>0))
     {
@@ -149,12 +154,18 @@ lps22hb_t lps22hb_data_read(void)
     }
     
     memset(data_raw_pressure.u8bit, 0x00, sizeof(int32_t));
-    lps22hb_pressure_raw_get(&dev_ctx, data_raw_pressure.u8bit);
-    reading.pressure_hPa = lps22hb_from_lsb_to_hpa(data_raw_pressure.i32bit);
+    if (lps22hb_pressure_raw_get(&dev_ctx, data_raw_pressure.u8bit) == 0)
+    {
+      reading.pressure_hPa = lps22hb_from_lsb_to_hpa(data_raw_pressure.i32bit);
+    }
       
     memset(data_raw_temperature.u8bit, 0x00, sizeof(int16_t));
-    lps22hb_temperature_raw_get(&dev_ctx, data_raw_temperature.u8bit);
-    reading.temperature_degC = lps22hb_from_lsb_to_degc(data_raw_temperature.i16bit);
+    if (lps22hb_temperature_raw_get(&dev_ctx, data_raw_temperature.u8bit) == 0)
+    {
+      reading.temperature_degC = lps22hb_from_lsb_to_degc(data_raw_temperature.i16bit);
+    }
+
+    last_good_reading = reading;
 
     return reading;
 }
@@ -195,8 +206,8 @@ static int32_t platform_read(void *handle, uint8_t reg, uint8_t *bufp,
 {
   if (handle == &hi2c1)
   {
-    HAL_I2C_Mem_Read(handle, LPS22HB_I2C_ADD_L, reg,
-                     I2C_MEMADD_SIZE_8BIT, bufp, len, 1000);
+    return (HAL_I2C_Mem_Read(handle, LPS22HB_I2C_ADD_L, reg,
+                             I2C_MEMADD_SIZE_8BIT, bufp, len, 1000) == HAL_OK) ? 0 : -1;
   }
   return 0;
 }

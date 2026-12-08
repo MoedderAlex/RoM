@@ -27,7 +27,7 @@ hazard  →  injected fault  →  detection  →  mitigation  →  DTC in OpenSO
 | 🌡️ **4-cell guardian** | `MONITORING → WARNING → CRITICAL → MITIGATING`; a stuck, stale or implausible cell is left out, so a bad sensor never disarms the warning or fakes an overheat |
 | 🩺 **Standard diagnostics** | Fault events → Eclipse fault-lib DFM → Eclipse OpenSOVD (SOVD REST, ISO 17978), with environment data and the uProtocol `msg_id` of the message that caused it |
 | 🧪 **22 fault campaigns** | YAML, seeded, replayable: signal, source, transport, heartbeat and diagnostics faults, each linked to a hazard and safety goal |
-| ✅ **Evidence, not claims** | The Evidence Collector judges every run against the safety case (12 hazards, 9 safety goals, 11 requirements) and writes a checksummed evidence bundle (SHA-256 manifest) |
+| ✅ **Evidence, not claims** | The Evidence Collector judges every run against the safety case (12 hazards, 9 safety goals, 14 requirements) and writes a checksummed evidence bundle (SHA-256 manifest) |
 | 🚀 **One command** | `make final-run`: Eclipse Ankaios starts the whole stack, runs every campaign and collects the verdicts |
 | 🧩 **SDV Blueprint** | Packaged for reuse: [`.sdv-blueprint.json`](.sdv-blueprint.json) and [how another team runs and adapts it](docs/blueprint.md) |
 | 🔌 **Real hardware** | MXChip AZ3166 on Eclipse ThreadX as cell 1, guardian state back on its OLED |

@@ -29,10 +29,21 @@ collector write an OBSERVED record. It judges nothing, so it takes no expected_*
 `target: simulator` faults (signal and source) go to the simulator API, `target: publisher` faults (transport) to
 the vss-uprotocol-client API, `target: dfm` faults (diagnostics: write_delay, drop_write) to the DFM bridge API. duration_s on a fault is optional: without it the fault lasts until the campaign ends.
 Fault parameters are checked by the services when the fault is injected.
+
+`target: board` faults are held by an operator on the physical AZ3166 (the board is the sensor): the runner prints a
+countdown, then "HOLD <button>", and logs fault_injected at that moment; at the end it prints "RELEASE" and logs
+fault_cleared. They are judged like every other fault. The types are the button gestures: stuck (A), dropout (B), ramp (A+B).
+With the board as cell 1 (`make hw`) the simulator only owns cells 2-4: give the campaign the usual calm `baseline`,
+otherwise the default wave (30-69 °C) moves the guardian by itself. A board fault starts at BOARD_PREPARE_S or later so
+the countdown fits.
+
+    baseline: {min_c: 25, max_c: 32, period_s: 120}
+    faults:
+      - {at_s: 5, duration_s: 20, target: board, type: stuck}
 """
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import yaml
 
@@ -40,12 +51,21 @@ from rom_common.contracts import FAULT_CODES, STATES
 
 CAMPAIGN_DIR = Path(__file__).parent / "campaigns"
 MANUAL_DIR = CAMPAIGN_DIR / "manual"   # observe campaigns: not part of `list`, `campaigns-all` or CI; name them manual/<name>
+HARDWARE_DIR = CAMPAIGN_DIR / "hardware"   # judged campaigns with an operator and the board: same exclusions; hardware/<name>
 EXPECTED_STATES = STATES + ("MITIGATING",)  # the guardian's internal state; the display shows it as CRITICAL
 FAULT_TYPES = {
     "simulator": ("stuck", "spike", "drift", "out_of_range", "dropout", "replay_interruption", "heartbeat_loss"),
     "publisher": ("drop", "reorder", "duplicate", "delay", "databroker_down"),
     "dfm": ("write_delay", "drop_write"),
+    "board": ("stuck", "dropout", "ramp"),
 }
+# what the operator does on the board per fault type: (buttons, effect), see MXChip/AZ3166/app/mqtt/fault_inject.h
+BOARD_FAULTS: Dict[str, Tuple[str, str]] = {
+    "stuck": ("A", "value and counter frozen"),
+    "dropout": ("B", "no telemetry, MQTT stays connected"),
+    "ramp": ("A+B", "temperature ramps up to 160 °C"),
+}
+BOARD_PREPARE_S = 3.0   # countdown before a board fault: it may not start earlier than this
 VERDICTS = ("PASS", "FAIL", "INCONCLUSIVE")
 NO_CELL_TYPES = ("replay_interruption", "heartbeat_loss")   # whole-source simulator faults
 DEFAULT_SETTLE_S = 10.0
@@ -99,7 +119,8 @@ class Campaign:
     source: str = "simulator"
 
     def targets(self) -> set:
-        return {f.target for f in self.faults}
+        """Services the runner must reach (the board is an operator, not a service)."""
+        return {f.target for f in self.faults if f.target != "board"}
 
 
 def _number(value, where: str, minimum: float, allow_equal: bool = True) -> float:
@@ -153,8 +174,8 @@ def _fault(index: int, raw) -> FaultStep:
     if "cell" in raw and "cells" in raw:
         raise CampaignError(f"{where}: use cell or cells, not both")
     cells = raw.get("cells", [raw["cell"]] if "cell" in raw else [])
-    if target == "publisher" and cells:
-        raise CampaignError(f"{where}: transport faults hit the whole stream, they take no cell")
+    if target in ("publisher", "board") and cells:
+        raise CampaignError(f"{where}: {'transport faults hit the whole stream' if target == 'publisher' else 'the board is the sensor'}, they take no cell")
     if raw["type"] in NO_CELL_TYPES and cells:
         raise CampaignError(f"{where}: {raw['type']} affects the whole source, it takes no cell")
     if not isinstance(cells, list) or not all(isinstance(c, int) and not isinstance(c, bool) and 1 <= c <= 4 for c in cells):
@@ -162,8 +183,13 @@ def _fault(index: int, raw) -> FaultStep:
     params = raw.get("params", {})
     if not isinstance(params, dict):
         raise CampaignError(f"{where}.params must be a mapping")
+    if target == "board" and params:
+        raise CampaignError(f"{where}: board faults take no params (the gesture fixes the fault)")
+    at_s = _number(raw.get("at_s"), f"{where}.at_s", 0)
+    if target == "board" and at_s < BOARD_PREPARE_S:
+        raise CampaignError(f"{where}.at_s must be at least {BOARD_PREPARE_S:g} (countdown for the operator)")
     duration = raw.get("duration_s")
-    return FaultStep(index, _number(raw.get("at_s"), f"{where}.at_s", 0), target, raw["type"], sorted(set(cells)),
+    return FaultStep(index, at_s, target, raw["type"], sorted(set(cells)),
                      params, None if duration is None else _number(duration, f"{where}.duration_s", 0, False))
 
 
@@ -229,7 +255,8 @@ def parse(data) -> Campaign:
 
 
 def resolve(name_or_path: str) -> Path:
-    """A path, or the name of a bundled campaign (thermal_runaway or thermal_runaway.yaml; manual/<name> for observe)."""
+    """A path, or the name of a bundled campaign (thermal_runaway or thermal_runaway.yaml; manual/<name> for observe,
+    hardware/<name> for the operator campaigns with the board)."""
     path = Path(name_or_path)
     if path.is_file():
         return path
@@ -239,10 +266,12 @@ def resolve(name_or_path: str) -> Path:
     raise CampaignError(f"no campaign file {name_or_path!r} (bundled: {', '.join(bundled_names()) or 'none'})")
 
 
-def bundled_names(manual: bool = False) -> List[str]:
-    """Bundled campaigns; manual=True lists the observe campaigns instead, as manual/<name>."""
-    if manual:
-        return sorted(f"{MANUAL_DIR.name}/{p.stem}" for p in MANUAL_DIR.glob("*.yaml"))
+def bundled_names(manual: bool = False, hardware: bool = False) -> List[str]:
+    """Bundled campaigns; manual=True lists the observe campaigns instead (manual/<name>), hardware=True the
+    operator campaigns with the board (hardware/<name>)."""
+    for flag, folder in ((manual, MANUAL_DIR), (hardware, HARDWARE_DIR)):
+        if flag:
+            return sorted(f"{folder.name}/{p.stem}" for p in folder.glob("*.yaml"))
     return sorted(p.stem for p in CAMPAIGN_DIR.glob("*.yaml"))
 
 

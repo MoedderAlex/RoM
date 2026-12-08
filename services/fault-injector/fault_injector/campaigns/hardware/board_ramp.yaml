@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Made with Claude Sonnet 5.5 (Anthropic)
+# Judged run with the physical AZ3166 (cell 1), the simulator keeps cells 2-4: run `make hw`, then
+# `make campaign C=hardware/board_ramp` and hold the buttons the runner asks for.
+# Hold A+B: the board publishes a temperature that climbs 20 °C/s (10 °C per 500 ms message) up to 160 °C. While the
+# reading is plausible the guardian must keep it (a real runaway can be fast): WARNING, CRITICAL, cooling requested.
+# The jump rate is implausible (rate_implausible) and above 150 °C the cell is out of range and is left out.
+run_id: board-ramp-01
+seed: 7
+hazard: "H3: the physical board's reading ramps up implausibly fast to an out-of-range value"
+safety_goal: "SG8: name an implausible rate of change per cell, without discarding a hot reading"
+expected_state: CRITICAL
+expected_faults: [battery_guardian.cell1.rate_implausible, battery_guardian.cell1.out_of_range,
+                  battery_guardian.over_temp_warning, battery_guardian.over_temp_critical]
+# depend on how long cell 1 stays plausible: the imbalance window and the 5 s mitigation timeout can both close
+tolerated_faults: [battery_guardian.cell_imbalance, battery_guardian.mitigation_failed]
+max_detect_ms: 10000            # the ramp passes 150 °C after about 6.5 s, plus the chain and the operator's reaction
+baseline: {min_c: 25, max_c: 32, period_s: 120}   # calm cells 2-4: only the board moves the guardian
+faults:
+  - {at_s: 5, duration_s: 12, target: board, type: ramp}

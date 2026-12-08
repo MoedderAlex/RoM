@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Contributors to the Eclipse Foundation
+# SPDX-License-Identifier: Apache-2.0
+# Made with Claude Sonnet 5.5 (Anthropic)
+# Judged run with the physical AZ3166 (cell 1), the simulator keeps cells 2-4: run `make hw`, then
+# `make campaign C=hardware/board_dropout` and hold the button the runner asks for.
+# Hold B: the board stops publishing but stays connected to MQTT (no Last Will). The adapter lets the chip heartbeat
+# go to 0 after CHIP_TIMEOUT_MS = 1.5 s and the guardian must name the silent chip.
+run_id: board-dropout-01
+seed: 7
+hazard: "H8: the physical board stops sending while it stays connected"
+safety_goal: "SG6: name a silent sensor chip within 4 s of the last telemetry, operator reaction included"
+expected_state: SENSOR_FAULT      # reason: "chip silent"
+expected_faults: [battery_guardian.chip_silent]
+# cell 1 can go stale a moment before the chip heartbeat is judged lost: a side effect, not a false alarm
+tolerated_faults: [battery_guardian.cell1.signal_stale]
+max_detect_ms: 4000               # CHIP_TIMEOUT_MS 1.5 s + heartbeat period 0.5 s + chain + operator's reaction
+baseline: {min_c: 25, max_c: 32, period_s: 120}   # calm cells 2-4: only the board moves the guardian
+faults:
+  - {at_s: 5, duration_s: 8, target: board, type: dropout}
