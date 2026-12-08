@@ -12,7 +12,7 @@ PY = $(VENV)/bin/python
 MQTT_HOST_PORT ?= 1883
 export MQTT_HOST_PORT
 
-.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-manual campaigns-hardware campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run autosd-setup autosd-up autosd-images autosd-deploy autosd-campaigns autosd-status watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
+.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-manual campaigns-hardware campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run autosd-setup autosd-up autosd-images autosd-deploy autosd-restart autosd-campaigns autosd-status watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
 
 help:   ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -139,6 +139,9 @@ autosd-images: ## build the service images and write build/images/*.tar for Auto
 
 autosd-deploy: ## load the images into the running AutoSD and (re)start the stack with Ankaios; persistent across reboots
 	deploy/deploy-to-autosd.sh
+
+autosd-restart: ## restart every workload on AutoSD, also those whose image did not change (keeps the VM, images and data)
+	deploy/deploy-to-autosd.sh --restart
 
 autosd-campaigns: ## run fault campaigns on AutoSD and save the verdicts to runs/autosd-<time>/: make autosd-campaigns [C="a b"]
 	deploy/deploy-to-autosd.sh campaigns $(C)
