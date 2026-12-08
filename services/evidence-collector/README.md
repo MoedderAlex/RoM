@@ -49,7 +49,7 @@ first one, and both runs become INCONCLUSIVE ("campaign X ran at the same time")
 |---|---|
 | `recorder.py` | one raw listener per topic; each message → numbered line in `events.jsonl` + SQLite, then the correlator. Nothing is filtered (duplicates, invalid payloads, periodic repeats). Numbering continues after a restart. The collector's own OpenSOVD answers are recorded too (topic `sovd`) |
 | `replay.py` | `replay` / `verify`: recorded lines through the same parser, correlator and rules on the recorded clock, OpenSOVD = the recorded answers |
-| `correlator.py` | the run window: `campaign_start` opens, `fault_injected` sets t0 and the precondition, FAILED of an expected code starts an OpenSOVD poll, `campaign_end` + grace closes |
+| `correlator.py` | the run window: `campaign_start` opens (and takes the OpenSOVD fault-list snapshot "before"), `fault_injected` sets t0 and the precondition, FAILED of an expected code starts an OpenSOVD poll, `campaign_end` + grace closes (snapshot "after") |
 | `verdict.py` | pure `judge(Observed) -> Judgement`, no clock, no network |
 | `safety_case.yaml` / `.py` | H → SG → SR → campaigns (`run_id`); refuses to start on a broken chain |
 | `sovd.py` | `GET <SOVD_URL>/v1/apps/battery_guardian/faults/{code}`; never raises |
@@ -81,13 +81,19 @@ requirement: it is not traced to the safety case, and it counts in the summary's
 pass rate, the coverage or the detection times. An observe run that was aborted, did not end, or overlapped another
 campaign is INCONCLUSIVE like any other.
 
+**Hardware campaigns** (`hardware/board_stuck`, `board_dropout`, `board_ramp`) are judged like any simulated campaign: a
+person holds the button on the AZ3166 instead of the simulator injecting the fault, the fault runner logs `fault_injected`
+(`target: board`, with the `button`) at the moment it asks for it, and `fault_cleared` when it asks to release. They trace to
+SR-12 to SR-14 in the safety case. The detection time includes the operator's reaction, which the campaigns' `max_detect_ms`
+allow for. See the [fault-injector](../fault-injector/README.md#hardware-campaigns-judged-runs-with-the-physical-board).
+
 ## Evidence record
 
 ```json
 {"record_id": "thermal-runaway-01@20261007T125548.449Z", "run_id": "thermal-runaway-01", "verdict": "PASS",
  "trace": [{"requirement": {"id": "SR-01", ...}, "safety_goal": {"id": "SG1", ...}, "hazards": [{"id": "H1", ...}]}],
  "campaign": {"hazard": "H1: ...", "expected_state": "CRITICAL", "expected_faults": [...], "max_detect_ms": 35000, "seed": 7, "status": "completed"},
- "injected": [{"ts_ms": ..., "target": "simulator", "type": "drift", "cells": [1], ...}],
+ "injected": [{"ts_ms": ..., "target": "simulator", "type": "drift", "cells": [1], ...}],    // a hardware campaign: "target": "board", "button": "A"
  "state_at_injection": "MONITORING",
  "detection": {"faults": [{"code": "battery_guardian.over_temp_critical", "latency_ms": 23389, "msg_id": "01a1166f-...", ...}],
                "state": {"expected": "CRITICAL", "reached": true, "latency_ms": 23389, ...}},
@@ -105,7 +111,8 @@ One record per execution (`run_id@start time`), so reruns of the same campaign (
 when it closed, each tagged with `taken_at` (epoch ms, the collector's clock) next to the DTCs' own first / last
 occurrence. A DTC that is already in `diagnostics_before`, or whose `last_occurrence` is older than the run, is not from
 this run: the DFM does not have to be reset between runs. An unreachable OpenSOVD gives `"ok": false` with the error. The
-snapshots are recorded in `events.jsonl` as `sovd_list` lines, so `replay` hands the same ones back.
+snapshots are recorded in `events.jsonl` as `sovd_list` lines, so `replay` hands the same ones back, and the HTML report of
+a run and the bundle's `report.html` show them as "OpenSOVD faults before the run" / "after the run" tables.
 `raw_events` points to the exact lines of `events.jsonl` behind the verdict (`context_lines`: the guardian state from
 before the run, the precondition); `msg_id`s are uProtocol message ids. Those lines, OpenSOVD answers included, are
 enough to reach the same verdict again: `verify` does exactly that.

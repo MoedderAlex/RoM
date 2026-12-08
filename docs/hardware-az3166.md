@@ -11,6 +11,8 @@ Code lives under [`MXChip/AZ3166`](../MXChip/AZ3166) and is based on [eclipse-th
 - **`mqtt` app** — same sensors, but it follows the RoM sensor contract (`libs/rom-common/rom_common/contracts.py`): every 500 ms it publishes a JSON message with the temperature on `rom/sensor/battery/temp` (QoS 0), and it keeps `rom/sensor/battery/status` (`online` / `offline`, QoS 1, retained; `offline` is the MQTT Last Will) up to date. Publishing anything to the board's `ThreadXAZ3166/incoming` topic still triggers an immediate extra message. This is the one running for the hackathon demo.
   - **Guardian state on the OLED:** it subscribes to `rom/actuator/display/cmd` (QoS 1, retained; published by `services/guardian`) and shows state, `temp_c` and reason on the lower three lines. Invalid commands are ignored, and with no command for 5 seconds it shows `G:NO LINK`.
   - **Reconnects by itself:** if the broker goes away the board keeps retrying (1, 2, 4, 8, then every 10 s), and on reconnect it restores the Last Will, publishes `online` again and re-subscribes, so telemetry and the display resume without a reset.
+  - **Fault injection with the buttons:** hold A, B or A+B to make the board itself misbehave, see [below](#fault-injection-with-the-buttons).
+  - **Hardened I2C access:** bounded I2C timeouts, sensors that keep the last good value, automatic bus recovery, see [below](#firmware-hardening-i2c).
 - Two small fixes worth knowing about if you touch this code:
   - `ssd1306_conf.h`: enabled the `Font_6x8` tiny font (it ships disabled) so four sensor lines fit on the 128x64 OLED at once.
   - Standard `printf`/`snprintf` on this target are built without float support (newlib-nano). Any `%f` formatting must go through nanoprintf's own `npf_snprintf` (`#include "nanoprintf.h"`) instead — see `app/starter/main.c` and `app/mqtt/telemetry.c`.
@@ -56,64 +58,65 @@ udisksctl unmount -b /dev/sda && udisksctl mount -b /dev/sda
 
 Serial console (boot log, sensor prints): `/dev/ttyACM0` (or the equivalent serial port on your OS) at 115200 baud, e.g. `screen /dev/ttyACM0 115200`.
 
-## Setting up the MQTT broker
+## Fault injection with the buttons
 
-Any Mosquitto broker on the hackathon LAN works. Example on Linux:
+The `mqtt` app turns the two user buttons into a physical fault generator: the board itself starts to send what a failing
+sensor or a failing device would send, so the guardian, the DFM, OpenSOVD and the evidence collector can be tested with real
+hardware in the loop. A fault lasts **as long as the button is held**; releasing it ends the fault at once.
+
+| Hold | Mode | What the board does | What the guardian should do (board = cell 1, default thresholds) |
+|---|---|---|---|
+| **A** | `STUCK` | publishes the reading frozen at the moment A was pressed, and `seq` stops counting | `cell1.signal_stuck` after `STUCK_S` (10 s); the other cells keep the pack monitored. The adapter logs `seq_duplicate` |
+| **B** | `DROPOUT` | publishes nothing, but stays connected to the broker (no Last Will) | `chip_silent` after `CHIP_TIMEOUT_MS` (1.5 s), state `SENSOR_FAULT` "chip silent" |
+| **A+B** | `OUT OF RANGE` | publishes a ramp that starts at the real reading and rises 20 °C per second (10 °C per 500 ms message) up to 160 °C | `cell1.rate_implausible` at once, `cell1.out_of_range` above 150 °C; the hot reading is kept while it is plausible, so the pack may go `CRITICAL` and `MITIGATING` on the way |
+
+While a fault is active the **RGB LED is red**, the OLED shows `FAULT:<mode>` on the pressure line, and the serial console
+prints `Fault mode: STUCK` (and `Fault mode: NONE` on release). The payload and topics do not change (`device_id`, `seq`,
+`ts_ms`, `temp_c`), so the adapter and everything behind it treat the faulty board like any other cell 1. `seq` never goes
+backwards, because the adapter reads a drop as a reboot. During `DROPOUT` even a message on the on-demand topic does not
+publish.
+
+The code is in [`MXChip/AZ3166/app/mqtt/fault_inject.c`](../MXChip/AZ3166/app/mqtt/fault_inject.c): a small thread polls the
+buttons every 100 ms and the telemetry thread applies the requested mode once per cycle. The demo handlers for the buttons in
+`app/common/board_init.c` are overridden with empty ones, otherwise they would fight over the RGB LED. The ramp speed and cap
+can be changed at build time with `FAULT_RAMP_C_PER_S` and `FAULT_RAMP_MAX_C`.
+
+### Judged hardware campaigns
+
+The same three faults run as normal, judged campaigns, with you as the fault injector: the fault runner counts down, asks you
+to hold the button, logs `fault_injected` at that moment and asks you to release it. The evidence collector then judges
+the run (PASS / FAIL / INCONCLUSIVE), traces it to the safety case (SR-12 to SR-14) and writes the same record and bundle entry
+as for a simulated fault.
 
 ```bash
-sudo tee /etc/mosquitto/conf.d/hackathon.conf > /dev/null <<'CONF'
-listener 1883 0.0.0.0
-allow_anonymous true
-CONF
-sudo systemctl restart mosquitto
+make hw                                        # the board is cell 1, the simulator fills cells 2-4
+make campaigns-hardware                        # board_stuck, board_dropout, board_ramp
+make campaign C=hardware/board_stuck           # follow the prompts on the terminal, hold the button the runner asks for
 ```
 
-This opens the broker to every device on the network with no authentication — fine for a short-lived hackathon LAN, not for anything you'd leave running afterwards.
+Details (prompts, timing, rules): [fault-injector README](../services/fault-injector/README.md#hardware-campaigns-judged-runs-with-the-physical-board).
+For a free-form test (press whatever you like, nothing is judged) use the observe campaign
+`make campaign C=manual/board_observe`; it ends as `OBSERVED`. Every record also holds the OpenSOVD fault list from before
+and after the run (`diagnostics_before` / `diagnostics_after`, [evidence collector](../services/evidence-collector/README.md#evidence-record)),
+so a DTC that was already there is not mistaken for one raised by the run.
 
-## Pulling sensor data from your own laptop
+## Firmware hardening (I2C)
 
-Once the `mqtt` app is flashed and connected, anyone on the same Wi-Fi can read live sensor data — no cables, no pairing.
+The OLED and the sensors share one I2C bus, and a stuck transfer used to freeze the thread that made it. The `mqtt` app and the
+board support package now handle that:
 
-**Connection details** (adjust the host to whatever the broker's actual LAN IP is):
-
-| | |
+| Change | Where |
 |---|---|
-| Broker host | `<broker-lan-ip>` |
-| Port | `1883` (no auth) |
-| Sensor topic | `rom/sensor/battery/temp` (QoS 0) |
-| Status topic | `rom/sensor/battery/status` (QoS 1, retained: `online` / `offline`) |
-| Request topic | `ThreadXAZ3166/incoming` (optional, on demand) |
+| OLED transfers time out after 100 ms instead of waiting forever (`HAL_MAX_DELAY`) | `lib/mxchip_bsp/ssd1306/ssd1306.c` |
+| The HTS221 and LPS22HB readiness check used a `static` timeout that ran out after a few calls and then checked nothing; it is local now | `lib/mxchip_bsp/stm_sensor/Src/hts221_read_data_polling.c`, `lps22hb_read_data_polling.c` |
+| A failed raw read returns the last good value instead of a value computed from a zeroed buffer, which looked like a real, constant reading. For that, the sensors' register read now reports the I2C error | the same two files |
+| If the I2C peripheral is not ready, it is re-initialised; if that does not help, the bus is recovered by clocking SCL up to 9 times as plain GPIO (PB8/PB9) and sending a STOP, which releases a slave that holds SDA low | `app/mqtt/i2c_recover.c`, called at the start of every telemetry cycle |
 
-**1. Install an MQTT client**
+There is no I2C mutex: in the `mqtt` app only the telemetry thread uses the bus (the OLED and all sensors); the button thread
+only reads GPIO and `display_cmd.c` only stores the received command. Add a mutex if you add a second I2C user.
 
-| OS | Command |
-|---|---|
-| macOS | `brew install mosquitto` |
-| Linux / WSL | `sudo apt install mosquitto-clients` |
-| Windows | `winget install EclipseMosquitto` |
+## Credits
 
-**2. Watch the live feed** — prints a new message every 500 ms:
-
-```bash
-mosquitto_sub -h <broker-lan-ip> -t "rom/sensor/battery/#" -v
-```
-
-Example output:
-
-```
-rom/sensor/battery/status online
-rom/sensor/battery/temp {"device_id":"az3166-01","seq":64,"ts_ms":1791305613274,"temp_c":28.75}
-rom/sensor/battery/temp {"device_id":"az3166-01","seq":65,"ts_ms":1791305613794,"temp_c":28.75}
-```
-
-`seq` starts at 1 after every boot; `ts_ms` is epoch milliseconds once the board has synced time over SNTP (uptime milliseconds before that, which the adapter treats as "no latency info"); `temp_c` is the board's onboard temperature sensor, standing in for the battery temperature. If the board drops off the network the broker publishes the retained `offline` status within about 15 seconds.
-
-**3. Ask for an extra message on demand** — publish anything to the request topic and the board sends one more message immediately, instead of waiting for the next 500 ms tick:
-
-```bash
-mosquitto_pub -h <broker-lan-ip> -t "ThreadXAZ3166/incoming" -m "get"
-```
-
-**4. Prefer a GUI?** Install [MQTT Explorer](https://mqtt-explorer.com), add a connection with the broker host above, port `1883`, no credentials, then expand the `rom/sensor/battery` topic tree. Readings update live as a tree view — no commands needed.
-
-**If nothing comes through:** confirm you're on the same Wi-Fi as the broker (both the 2.4GHz and 5GHz bands of the same AP usually reach it) and that the host IP above is still current — if the broker runs on someone's laptop, a DHCP lease change will move it.
+The button fault injection, the I2C hardening of the firmware and the hardware campaigns were added by the **FEVengers team**,
+who worked on the same hackathon challenge independently: their repository is separate from this one, and these are features
+they came up with, built here against RoM's contracts (topics, payload, DTC names, safety case).
