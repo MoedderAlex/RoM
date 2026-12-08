@@ -12,7 +12,7 @@ PY = $(VENV)/bin/python
 MQTT_HOST_PORT ?= 1883
 export MQTT_HOST_PORT
 
-.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-manual campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run autosd-setup autosd-up autosd-images autosd-deploy autosd-campaigns autosd-status watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
+.PHONY: evidence-ci help mqtt-restart up down logs kuksa sim sim-up guardian campaign campaigns campaigns-manual campaigns-hardware campaigns-all evidence evidence-bundle adapter hw sovd sovd-faults dfm-faults dfm-fixtures final-run autosd-setup autosd-up autosd-images autosd-deploy autosd-campaigns autosd-status watch dashboard dashboard-stop evidence-snapshot images venv sim-local test-local shell test dash
 
 help:   ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/\t/'
@@ -58,6 +58,9 @@ campaigns: ## list the bundled fault campaigns
 
 campaigns-manual: ## list the observe campaigns for manual test runs with the board (run: make campaign C=manual/board_observe)
 	$(DC) --profile tools run --rm fault-injector rom-fault-injector list --manual
+
+campaigns-hardware: ## list the judged campaigns with the physical board, you hold the buttons (run: make campaign C=hardware/board_stuck)
+	$(DC) --profile tools run --rm fault-injector rom-fault-injector list --hardware
 
 campaign: ## run a fault campaign against the running stack: make campaign C=thermal_runaway (after `make guardian`)
 	@test -n "$(C)" || { echo "usage: make campaign C=<name>   (make campaigns lists them)"; exit 2; }

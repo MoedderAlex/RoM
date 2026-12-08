@@ -118,6 +118,44 @@ make campaign C="manual/board_observe --duration 120"        # ... or for 120 s
 The run id is stamped on the vss-uprotocol-client (`PUBLISHER_URL`), so the DTCs raised during the window carry it.
 The record is at `http://localhost:8082/ui/` and in the evidence bundle like any other.
 
+## Hardware campaigns (judged runs with the physical board)
+
+Observe campaigns judge nothing. A **hardware campaign** is a normal campaign whose faults are `target: board`: an operator
+holds the board's buttons while the evidence collector judges the run (PASS / FAIL / INCONCLUSIVE), traces it to the safety
+case and writes the same record and bundle entry as for an automated run. The firmware side is
+`MXChip/AZ3166/app/mqtt/fault_inject.c`.
+
+| type | button | what the board does | campaign | proves |
+|---|---|---|---|---|
+| `stuck` | A | value and `seq` frozen | `hardware/board_stuck` | SR-12: `cell1.signal_stuck` after 10 s |
+| `dropout` | B | no telemetry, MQTT stays connected | `hardware/board_dropout` | SR-13: `chip_silent` within 4 s |
+| `ramp` | A+B | +20 °C/s up to 160 °C | `hardware/board_ramp` | SR-14: `rate_implausible`, hot reading kept (CRITICAL), `out_of_range` above 150 °C |
+
+```bash
+make hw                                        # the board is cell 1, the simulator fills cells 2-4
+make campaigns-hardware                        # list them
+make campaign C=hardware/board_stuck           # follow the prompts on the terminal
+```
+
+The runner works through the same timeline as for a simulated fault, but the "injection" is you:
+
+```
+GET READY: in 3 s hold button A for 20 s (stuck: value and counter frozen)
+>>> HOLD A NOW (stuck)          <- fault_injected is logged here: t0 of the run
+<<< RELEASE A (stuck)           <- fault_cleared
+```
+
+- Keep the other buttons alone and start from a healthy stack: the guardian must be MONITORING when the first fault goes
+  in, otherwise the run is INCONCLUSIVE. Do not run two campaigns at once.
+- `t0` is the moment the prompt is printed, so your reaction time (a few hundred ms after the countdown) is part of the
+  measured detection latency. The `max_detect_ms` of the hardware campaigns includes that allowance.
+- A board fault takes no cell and no params, and `at_s` is at least 3 (the countdown). Give the campaign the usual calm
+  `baseline` for the simulated cells 2-4 (the hardware campaigns do), otherwise the simulator's default wave moves the
+  guardian by itself. The board must be below the 38 °C warning threshold when the run starts. Ctrl+C ends the run
+  `interrupted`, like any other.
+- They live in `campaigns/hardware/` and are named `hardware/<name>`, so `list`, `make campaigns-all` and CI never run them
+  (they need hands).
+
 ## Log events
 
 `campaign_start` (hazard, safety_goal, expected_state, expected_faults, tolerated_faults, max_detect_ms, seed, observe, baseline, faults), `fault_injected`,

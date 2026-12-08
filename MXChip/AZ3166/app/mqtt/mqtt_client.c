@@ -12,6 +12,7 @@
  */
 #include "cloud_config.h"
 #include "display_cmd.h"
+#include "fault_inject.h"
 #include "mqtt_client.h"
 #include "nx_api.h"
 #include "telemetry.h"
@@ -46,6 +47,11 @@ static VOID client_disconnect_func(NXD_MQTT_CLIENT *client_ptr)
 
 static UINT send_message(){
     UINT status;
+
+    /* DROPOUT fault: no sensor message, whoever asked for one (also the on-demand request topic). */
+    if (fault_inject_applied_mode() == FAULT_DROPOUT){
+        return NXD_MQTT_SUCCESS;
+    }
     
     /* Publish the RoM sensor message: QoS 0, no retain (contract: TOPIC_SENSOR_TEMP). */
     char buffer[160] = {0};

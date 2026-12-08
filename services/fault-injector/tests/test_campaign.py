@@ -140,6 +140,38 @@ def test_source_is_only_for_observe_campaigns():
         campaign.parse(with_(source="board"))
 
 
+BOARD = [{"at_s": 5, "duration_s": 20, "target": "board", "type": "stuck"}]
+
+
+def test_board_faults_are_judged_and_need_no_service():
+    c = campaign.parse(with_(faults=BOARD))
+    assert c.targets() == set() and c.faults[0].cells == [] and c.faults[0].target == "board"
+    both = campaign.parse(with_(faults=BOARD + [{"at_s": 6, "target": "publisher", "type": "drop"}]))
+    assert both.targets() == {"publisher"}
+    assert campaign.parse(with_(faults=BOARD + [{"at_s": 6, "target": "simulator", "type": "stuck", "cell": 3}])).targets() == {"simulator"}
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"faults": [{**BOARD[0], "type": "spike"}]}, "type must be one of"),
+    ({"faults": [{**BOARD[0], "cell": 1}]}, "take no cell"),
+    ({"faults": [{**BOARD[0], "params": {"x": 1}}]}, "no params"),
+    ({"faults": [{**BOARD[0], "at_s": 2}]}, "countdown"),
+])
+def test_invalid_board_campaigns(change, message):
+    with pytest.raises(CampaignError, match=message):
+        campaign.parse(with_(**change))
+
+
+def test_hardware_campaigns_are_valid_judged_and_kept_out_of_the_sweeps():
+    names = campaign.bundled_names(hardware=True)
+    assert names == ["hardware/board_dropout", "hardware/board_ramp", "hardware/board_stuck"]
+    assert not set(names) & set(campaign.bundled_names())
+    loaded = [campaign.load(n) for n in names]
+    assert len({c.run_id for c in loaded}) == 3 and not any(c.observe for c in loaded)
+    # a calm baseline for the simulated cells 2-4, otherwise the default wave moves the guardian by itself
+    assert all(c.expected_faults and c.baseline and {f.target for f in c.faults} == {"board"} for c in loaded)
+
+
 def test_expected_faults_are_optional_deduplicated_and_checked_against_the_catalog():
     assert campaign.parse(BASE).expected_faults == []
     codes = ["battery_guardian.cell1.signal_stuck", "battery_guardian.signal_stale", "battery_guardian.signal_stale"]

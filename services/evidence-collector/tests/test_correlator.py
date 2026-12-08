@@ -151,3 +151,51 @@ def test_periodic_state_repeats_are_recorded_but_not_kept_as_changes(tmp_path):
     b.at(75_000)
     [r] = records(b)
     assert [s["state"] for s in r["state_changes"]] == ["WARNING", "CRITICAL", "MITIGATING"]
+
+
+def board_run(b, run, code, **start):
+    """The events of a board campaign: the fault is held by an operator, the runner logs fault_injected at HOLD."""
+    def send(topic, payload):
+        return b.send(topic, {**payload, "run_id": run})
+    b.at(0).state("MONITORING", "MONITORING", "temp ok")
+    send("campaign", {"event": "campaign_start", "ts_ms": b.clock(), "seq": 0, "data": start})
+    b.at(5_000)
+    send("campaign", {"event": "fault_injected", "ts_ms": b.clock(), "seq": 0,
+                      "data": {"target": "board", "type": "stuck", "button": "A", "fault_id": "board-0"}})
+    b.at(5_000 + 11_000)
+    send("fault", {"code": code, "stage": "FAILED", "ts_ms": b.clock(), "reason": "stuck signal"})
+    b.at(25_000)
+    send("campaign", {"event": "fault_cleared", "ts_ms": b.clock(), "seq": 0,
+                      "data": {"target": "board", "type": "stuck", "reason": "scheduled"}})
+    b.at(35_000)
+    send("campaign", {"event": "campaign_end", "ts_ms": b.clock(), "seq": 0, "data": {"status": "completed"}})
+
+
+def test_board_campaign_is_judged_and_traced_like_an_automated_one(tmp_path):
+    from fault_injector import campaign
+
+    c = campaign.load("hardware/board_stuck")
+    code = "battery_guardian.cell1.signal_stuck"
+    b = Bench(tmp_path, sovd_run_id=c.run_id)
+    board_run(b, c.run_id, code, hazard=c.hazard, safety_goal=c.safety_goal, expected_state=c.expected_state,
+              expected_faults=c.expected_faults, max_detect_ms=c.max_detect_ms, seed=c.seed, duration_s=c.duration_s)
+    b.at(45_000)
+    [r] = records(b)
+    assert r["verdict"] == "PASS", r["reasons"]
+    assert [t["requirement"]["id"] for t in r["trace"]] == ["SR-12"] and r["state_at_injection"] == "MONITORING"
+    assert [(f["code"], f["latency_ms"]) for f in r["detection"]["faults"]] == [(code, 11_000)]
+    assert r["injected"][0]["target"] == "board" and r["injected"][0]["button"] == "A"
+
+
+def test_board_campaign_without_the_fault_is_a_fail(tmp_path):
+    from fault_injector import campaign
+
+    c = campaign.load("hardware/board_stuck")
+    b = Bench(tmp_path, sovd_run_id=c.run_id)
+    board_run(b, c.run_id, "battery_guardian.cell1.out_of_range", hazard=c.hazard, safety_goal=c.safety_goal,
+              expected_state=c.expected_state, expected_faults=c.expected_faults, max_detect_ms=c.max_detect_ms,
+              seed=c.seed, duration_s=c.duration_s)
+    b.at(45_000)
+    [r] = records(b)
+    assert r["verdict"] == "FAIL"
+    assert any("was never raised" in x["text"] for x in r["reasons"])

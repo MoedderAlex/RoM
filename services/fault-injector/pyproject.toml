@@ -22,4 +22,4 @@ rom-fault-injector = "fault_injector.__main__:main"
 packages = ["fault_injector"]
 
 [tool.setuptools.package-data]
-fault_injector = ["campaigns/*.yaml", "campaigns/manual/*.yaml"]
+fault_injector = ["campaigns/*.yaml", "campaigns/manual/*.yaml", "campaigns/hardware/*.yaml"]

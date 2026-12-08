@@ -20,6 +20,7 @@
 
 #include "board_init.h"
 #include "cmsis_utils.h"
+#include "fault_inject.h"
 #include "mqtt_client.h"
 #include "screen.h"
 #include "sntp_client.h"
@@ -29,6 +30,7 @@
 #include "cloud_config.h"
 
 #define ECLIPSETX_THREAD_STACK_SIZE 4096
+#define FAULT_THREAD_STACK_SIZE     1024
 #define ECLIPSETX_THREAD_PRIORITY   4
 #define BYTE_POOL_SIZE              1024
 #define QUEUE_SIZE                  16
@@ -39,8 +41,10 @@ TX_EVENT_FLAGS_GROUP mqtt_app_flag;
 TX_BYTE_POOL byte_pool;
 TX_THREAD telemetry_thread;
 TX_THREAD mqtt_thread;
+TX_THREAD fault_thread;
 ULONG telemetry_thread_stack[ECLIPSETX_THREAD_STACK_SIZE / sizeof(ULONG)];
 ULONG mqtt_thread_stack[ECLIPSETX_THREAD_STACK_SIZE / sizeof(ULONG)];
+ULONG fault_thread_stack[FAULT_THREAD_STACK_SIZE / sizeof(ULONG)];
 TX_EVENT_FLAGS_GROUP mqtt_app_flag;
 
 void tx_application_define(void* first_unused_memory)
@@ -86,7 +90,25 @@ void tx_application_define(void* first_unused_memory)
     if (status != TX_SUCCESS)
     {
         printf("ERROR: Eclipse ThreadX MQTT thread creation failed\r\n");
-    }}
+    }
+
+    // Create the button (fault injection) thread
+    status = tx_thread_create(&fault_thread,
+        "Eclipse ThreadX fault injection Thread",
+        fault_inject_thread_entry,
+        0,
+        fault_thread_stack,
+        FAULT_THREAD_STACK_SIZE,
+        ECLIPSETX_THREAD_PRIORITY,
+        ECLIPSETX_THREAD_PRIORITY,
+        TX_NO_TIME_SLICE,
+        TX_AUTO_START);
+
+    if (status != TX_SUCCESS)
+    {
+        printf("ERROR: Eclipse ThreadX fault injection thread creation failed\r\n");
+    }
+}
 
 int main(void)
 {

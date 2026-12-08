@@ -75,3 +75,17 @@ safety_requirements:
     safety_goal: SG9
     description: "A detected fault that never reaches OpenSOVD fails the run and names the missing DTC (expected FAIL)"
     campaigns: [opensovd-partial-visibility-01]
+  # Hardware-in-the-loop: the same goals, proven with the physical AZ3166 as cell 1 (an operator holds the buttons;
+  # the detection limit includes the operator's reaction). Run with `make campaign C=hardware/<name>` after `make hw`.
+  - id: SR-12
+    safety_goal: SG2
+    description: "A physical sensor whose value and seq freeze (button A) raises cell1.signal_stuck within 13 s and is left out of the pack state"
+    campaigns: [board-stuck-01]
+  - id: SR-13
+    safety_goal: SG6
+    description: "A physical board that stops sending but stays connected (button B) raises chip_silent (SENSOR_FAULT) within 4 s"
+    campaigns: [board-dropout-01]
+  - id: SR-14
+    safety_goal: SG8
+    description: "A physical sensor ramping at 20 °C/s (buttons A+B) raises cell1.rate_implausible while the hot reading is kept (CRITICAL, cooling requested), and cell1.out_of_range above 150 °C"
+    campaigns: [board-ramp-01]

@@ -13,6 +13,8 @@
 
 #include "cloud_config.h"
 #include "display_cmd.h"
+#include "fault_inject.h"
+#include "i2c_recover.h"
 #include "nanoprintf.h"
 #include "screen.h"
 #include "sensor.h"
@@ -86,9 +88,13 @@ void telemetry_thread_entry(ULONG parameter)
 
     while(1){
 
+        // The thread owns the I2C bus (OLED and sensors): heal it between transactions if it got stuck.
+        i2c_recover_if_stuck();
+
         // Acquire fresh data.
         lps22hb_t lps22hb_data = lps22hb_data_read();
-        new_sensor_data.temperature_degC = lps22hb_data.temperature_degC;
+        // A held button replaces the reading with the injected fault (frozen, ramp) for OLED and message.
+        new_sensor_data.temperature_degC = fault_inject_apply(lps22hb_data.temperature_degC);
         new_sensor_data.pressure_hPa = lps22hb_data.pressure_hPa;
         hts221_data_t hts221_data = hts221_data_read();
         new_sensor_data.humidity_perc = hts221_data.humidity_perc;
@@ -103,7 +109,13 @@ void telemetry_thread_entry(ULONG parameter)
 
         // Update the OLED with the readings just acquired (npf_snprintf: no float support in snprintf).
         npf_snprintf(l0, sizeof(l0), "T:%.1fC H:%.0f%%", (double)new_sensor_data.temperature_degC, (double)new_sensor_data.humidity_perc);
-        npf_snprintf(l1, sizeof(l1), "P:%.0fhPa", (double)new_sensor_data.pressure_hPa);
+        const char* fault_label = fault_inject_label(fault_inject_applied_mode());
+        if (fault_label != NULL){
+            npf_snprintf(l1, sizeof(l1), "FAULT:%s", fault_label);
+        }
+        else{
+            npf_snprintf(l1, sizeof(l1), "P:%.0fhPa", (double)new_sensor_data.pressure_hPa);
+        }
         npf_snprintf(l2, sizeof(l2), "A:%.0f,%.0f,%.0f", (double)new_sensor_data.acceleration_mg[0], (double)new_sensor_data.acceleration_mg[1], (double)new_sensor_data.acceleration_mg[2]);
         npf_snprintf(l3, sizeof(l3), "M:%.0f,%.0f,%.0f", (double)new_sensor_data.magnetic_mG[0], (double)new_sensor_data.magnetic_mG[1], (double)new_sensor_data.magnetic_mG[2]);
 
@@ -138,7 +150,10 @@ void telemetry_thread_entry(ULONG parameter)
         #ifdef LOG_TELEMETRY
             print_sensor_data(new_sensor_data);
         #endif
-        tx_event_flags_set(&mqtt_app_flag, MQTT_MESSAGE_READY, TX_OR);
+        // DROPOUT: stay silent but keep the MQTT session up (the guardian must see a silent chip, not an offline one).
+        if (fault_inject_applied_mode() != FAULT_DROPOUT){
+            tx_event_flags_set(&mqtt_app_flag, MQTT_MESSAGE_READY, TX_OR);
+        }
 
         tx_thread_sleep((TX_TIMER_TICKS_PER_SECOND * TELEMETRY_INTERVAL_MS) / 1000);
     }
@@ -156,6 +171,11 @@ size_t telemetry_build_sensor_msg(char* out, size_t out_size){
     uint32_t ts_lo = (uint32_t)(ts_ms % 1000000000u);
     char ts[24];
 
+    // STUCK freezes seq with the value (a counter that stops is part of the fault); seq 0 is never sent.
+    if (fault_inject_applied_mode() != FAULT_STUCK || telemetry_seq == 0){
+        telemetry_seq++;
+    }
+
     if (ts_hi > 0){
         npf_snprintf(ts, sizeof(ts), "%u%09u", (unsigned)ts_hi, (unsigned)ts_lo);
     }
@@ -164,7 +184,7 @@ size_t telemetry_build_sensor_msg(char* out, size_t out_size){
     }
 
     int n = npf_snprintf(out, out_size, "{\"device_id\":\"%s\",\"seq\":%u,\"ts_ms\":%s,\"temp_c\":%.2f}",
-                         MQTT_DEVICE_ID, (unsigned)++telemetry_seq, ts, (double)current_sensor_data.temperature_degC);
+                         MQTT_DEVICE_ID, (unsigned)telemetry_seq, ts, (double)current_sensor_data.temperature_degC);
 
     return (n > 0 && (size_t)n < out_size) ? (size_t)n : 0;
 }

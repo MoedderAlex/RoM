@@ -40,9 +40,11 @@ class Fake:
         return 200, {}
 
 
-def run(c, fake=None, urls=URLS):
+def run(c, fake=None, urls=URLS, prompts=None):
     fake, out = fake or Fake(), io.StringIO()
-    runner = Runner(c, urls, JsonLogger("fault-injector", None, out), fake.http, fake.sleep, lambda: fake.t)
+    prompts = [] if prompts is None else prompts
+    runner = Runner(c, urls, JsonLogger("fault-injector", None, out), fake.http, fake.sleep, lambda: fake.t,
+                    prompts.append)
     status = runner.run()
     return status, fake, [json.loads(l) for l in out.getvalue().splitlines()]
 
@@ -175,6 +177,42 @@ def test_cli_manual_campaign_list_and_duration_override(capsys):
     assert json.loads(capsys.readouterr().out.splitlines()[0])["duration_s"] == 5.0
     assert main(["run", "thermal_runaway", "--duration", "5", "--dry-run"]) == 2    # only observe campaigns
     assert "--duration" in capsys.readouterr().err
+
+
+def test_board_fault_asks_the_operator_and_logs_like_any_other_fault():
+    c = make([{"at_s": 5, "duration_s": 20, "target": "board", "type": "stuck"}])
+    prompts = []
+    status, fake, logs = run(c, urls={"simulator": "http://sim"}, prompts=prompts)
+    assert status == "completed"
+    assert fake.calls == [(0.0, "POST", "http://sim/run", {"run_id": "r1", "seed": 3, "min_c": 25.0, "max_c": 32.0})]   # no call for the fault itself
+    assert [e["event"] for e in logs] == ["campaign_start", "fault_injected", "fault_cleared", "campaign_end"]
+    injected, cleared = logs[1], logs[2]
+    assert (injected["target"], injected["type"], injected["button"], injected["fault_id"]) == ("board", "stuck", "A", "board-0")
+    assert cleared["reason"] == "scheduled" and cleared["fault_id"] == "board-0"
+    assert [p.split(" (")[0] for p in prompts] == [
+        "GET READY: in 3 s hold button A for 20 s", ">>> HOLD A NOW", "<<< RELEASE A"]
+    assert fake.t == 35.0   # last fault ends at 25 s, then the settle time
+
+
+def test_board_fault_without_duration_is_released_when_the_campaign_ends():
+    c = make([{"at_s": 5, "target": "board", "type": "ramp"}], duration_s=20)
+    prompts = []
+    status, _, logs = run(c, urls={"simulator": "http://sim"}, prompts=prompts)
+    assert status == "completed" and prompts[-1].startswith("<<< RELEASE A+B")
+    assert [e["reason"] for e in logs if e["event"] == "fault_cleared"] == ["campaign_end"]
+
+
+def test_board_countdown_comes_before_the_hold():
+    c = make([{"at_s": 5, "duration_s": 4, "target": "board", "type": "dropout"}])
+    assert [(t, a) for t, _, a, _ in timeline(c)] == [(2.0, "prepare"), (5.0, "inject"), (9.0, "clear")]
+
+
+def test_cli_hardware_campaign_list_and_dry_run(capsys):
+    assert main(["list", "--hardware"]) == 0
+    assert capsys.readouterr().out.split() == ["hardware/board_dropout", "hardware/board_ramp", "hardware/board_stuck"]
+    assert main(["run", "hardware/board_stuck", "--dry-run"]) == 0
+    events = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+    assert [e["action"] for e in events[1:]] == ["prepare", "inject", "clear"]
 
 
 def test_cli_errors_exit_2(capsys):

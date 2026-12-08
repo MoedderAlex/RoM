@@ -153,17 +153,23 @@ Sensor_StatusTypeDef hts221_config(void)
   return ret;
 }
 
-static uint32_t timeout = 5;
+/* Last known-good reading, returned for a value whose raw I2C read failed (instead of a value computed
+ * from a zeroed buffer, which looks like a real, constant reading). */
+static hts221_data_t last_good_reading = {0};
+
 hts221_data_t hts221_data_read(void)
 {
-  hts221_data_t reading = {0};
+  hts221_data_t reading = last_good_reading;
+  int32_t humidity_status;
+  int32_t temperature_status;
 
   /* Read samples in polling mode */
 
-    /* Read output only if new value is available */
-    hts221_reg_t reg;
-    
-    /* Read output only if new value is available */
+    /* Read output only if new value is available. The timeout is local: as a static it ran out after a few
+     * calls and the readiness check became a no-op for the rest of the program. */
+    hts221_reg_t reg = {0};
+    uint32_t timeout = 5;
+
     while((reg.status_reg.h_da!=1) && (reg.status_reg.t_da!=1) && (timeout>0))
     {
       hts221_status_get(&dev_ctx, &reg.status_reg);
@@ -172,16 +178,24 @@ hts221_data_t hts221_data_read(void)
 
     /* Read humidity data */
     memset(data_raw_humidity.u8bit, 0x00, sizeof(int16_t));
-    hts221_humidity_raw_get(&dev_ctx, data_raw_humidity.u8bit);
-    reading.humidity_perc = linear_interpolation(&lin_hum, data_raw_humidity.i16bit);
-    if (reading.humidity_perc < 0) reading.humidity_perc = 0;
-    if (reading.humidity_perc > 100) reading.humidity_perc = 100;
+    humidity_status = hts221_humidity_raw_get(&dev_ctx, data_raw_humidity.u8bit);
+    if (humidity_status == 0)
+    {
+      reading.humidity_perc = linear_interpolation(&lin_hum, data_raw_humidity.i16bit);
+      if (reading.humidity_perc < 0) reading.humidity_perc = 0;
+      if (reading.humidity_perc > 100) reading.humidity_perc = 100;
+    }
 
     /* Read temperature data */
     memset(data_raw_temperature.u8bit, 0x00, sizeof(int16_t));
-    hts221_temperature_raw_get(&dev_ctx, data_raw_temperature.u8bit);
-    reading.temperature_degC = linear_interpolation(&lin_temp, data_raw_temperature.i16bit);
-    
+    temperature_status = hts221_temperature_raw_get(&dev_ctx, data_raw_temperature.u8bit);
+    if (temperature_status == 0)
+    {
+      reading.temperature_degC = linear_interpolation(&lin_temp, data_raw_temperature.i16bit);
+    }
+
+    last_good_reading = reading;
+
   return reading;
 }
 
@@ -225,8 +239,8 @@ static int32_t platform_read(void *handle, uint8_t reg, uint8_t *bufp,
   {
     /* Read multiple command */
     reg |= 0x80;
-    HAL_I2C_Mem_Read(handle, HTS221_I2C_ADDRESS, reg,
-                     I2C_MEMADD_SIZE_8BIT, bufp, len, 1000);
+    return (HAL_I2C_Mem_Read(handle, HTS221_I2C_ADDRESS, reg,
+                             I2C_MEMADD_SIZE_8BIT, bufp, len, 1000) == HAL_OK) ? 0 : -1;
   }
   return 0;
 }

@@ -7,6 +7,8 @@
     rom-fault-injector run thermal_runaway           bundled name, or a path to your own YAML
     rom-fault-injector run my.yaml --dry-run         validate and print the timeline, inject nothing
     rom-fault-injector run manual/board_observe      record for a while, inject nothing (manual test run)
+    rom-fault-injector run hardware/board_stuck      judged run with the physical board: you hold the button
+                                                     the runner asks for (after `make hw`)
 
 Signal and source faults go to the simulator API (SIMULATOR_URL, default http://127.0.0.1:8080), transport faults
 to the vss-uprotocol-client API (PUBLISHER_URL, needs FAULT_API_PORT there). Exit code 0 = completed.
@@ -30,8 +32,9 @@ DEFAULT_SIMULATOR_URL = "http://127.0.0.1:8080"
 def main(argv: Optional[list] = None) -> int:
     p = argparse.ArgumentParser(prog="rom-fault-injector", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="bundled campaigns").add_argument(
-        "--manual", action="store_true", help="the observe campaigns for manual test runs instead")
+    lister = sub.add_parser("list", help="bundled campaigns")
+    lister.add_argument("--manual", action="store_true", help="the observe campaigns for manual test runs instead")
+    lister.add_argument("--hardware", action="store_true", help="the operator campaigns with the physical board instead")
     r = sub.add_parser("run", help="run a campaign")
     r.add_argument("campaign", help="bundled campaign name or path to a YAML file")
     r.add_argument("--simulator-url", default=os.environ.get("SIMULATOR_URL", DEFAULT_SIMULATOR_URL))
@@ -44,7 +47,7 @@ def main(argv: Optional[list] = None) -> int:
     a = p.parse_args(argv)
 
     if a.command == "list":
-        print("\n".join(campaign.bundled_names(a.manual)))
+        print("\n".join(campaign.bundled_names(a.manual, a.hardware)))
         return 0
 
     log = jsonlog.get_logger("fault-injector")
