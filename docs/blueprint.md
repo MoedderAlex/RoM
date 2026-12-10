@@ -30,7 +30,9 @@ replayable fault evidence, and OpenSOVD / uProtocol users looking for a working 
 | SOVD `faults` resource on opensovd-core (list, filter, detail with environment data, clear) | any DFM catalog | [`services/opensovd`](../services/opensovd) |
 | Evidence Collector: safety case, PASS / FAIL / INCONCLUSIVE, report, SHA-256 bundle, offline re-verification | any service that publishes its state and faults | [`services/evidence-collector`](../services/evidence-collector) |
 | Ankaios manifest + one-command run | the whole stack | [`infra/ankaios`](../infra/ankaios) |
-| Example guardian (4 cells, whodunit heartbeats) and a ThreadX node that is sensor and actuator | reference implementation | [`services/guardian`](../services/guardian), [`MXChip/AZ3166`](../MXChip/AZ3166) |
+| AutoSD: one command to set up and to run all campaigns | any SDV workload that should run on AutoSD instead of a plain host | [`autosd`](../autosd), [`infra/ankaios/rom-autosd.yaml`](../infra/ankaios/rom-autosd.yaml) |
+| Example hardware: MXChip AZ3166 on Eclipse ThreadX / NetX Duo as sensor (MQTT telemetry) and actuator (OLED shows guardian state), with button fault injection (stuck, dropout, out of range) | any MQTT-capable device that replaces a simulated cell | [`MXChip/AZ3166`](../MXChip/AZ3166) |
+| Example guardian (4 cells, whodunit heartbeats) | reference implementation | [`services/guardian`](../services/guardian) |
 
 ## Run it
 
@@ -60,7 +62,7 @@ AZ3166 sensor ──MQTT──▶ adapter ──▶ KUKSA ──▶ uProtocol �
 | **Device liveness** | MQTT Last Will (`offline`) and a telemetry timeout become the `chip` heartbeat → `SENSOR_FAULT` "chip silent", DTC `chip_silent`; the board shows `G:NO LINK` when the guardian goes quiet | a dead device is named as the root cause, in both directions |
 
 To use another device: publish the sensor contract ([`contracts.py`](../libs/rom-common/rom_common/contracts.py)), subscribe to
-the display command, and set `ADAPTER_CELL` to the cell it replaces. Firmware and flashing: [hardware guide](hardware-az3166.md).
+the display command, and set `ADAPTER_CELL` to the cell it replaces. Firmware, flashing and fault injection: [AZ3166 README](../MXChip/AZ3166/README.md).
 
 ## Adapt it to your own safety function
 
@@ -89,9 +91,7 @@ the display command, and set `ADAPTER_CELL` to the cell it replaces. Firmware an
 - **Verified:** 22 campaigns under Ankaios (20 PASS, 1 FAIL on purpose, 1 fixed and PASS on rerun); CI on every PR, including
   the ThreadX firmware build. The full Ankaios run used the simulator; the campaigns were also run with the AZ3166 as
   cell 1 (`make hw`: sensor in, guardian state on the OLED).
-- **Not yet:** AutoSD as the runtime verified on a running image ([#24](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/24);
-  scripts and manifest are in [`docs/autosd.md`](autosd.md)),
-  remote reruns with openDUT ([#25](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/25)), a CAN trace
+- **Not yet:**: Remote reruns with openDUT ([#25](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/25)), a CAN trace
   source through the KUKSA CAN Provider ([#22](https://github.com/Eclipse-SDV-Hackathon-Chapter-Four/RoM/issues/22)).
 - **Security:** the fault APIs have no authentication and listen on `127.0.0.1` only; test benches, not vehicles.
 - **Upstream:** the SOVD `faults` resource is offered to opensovd-core
@@ -100,4 +100,10 @@ the display command, and set `ADAPTER_CELL` to the cell it replaces. Firmware an
 ## Maintainers
 
 Team RoM: [@petarlazic04](https://github.com/petarlazic04) · [@djurovic04](https://github.com/djurovic04) ·
-[@st4nkich](https://github.com/st4nkich) · [@codermery](https://github.com/codermery). License: Apache-2.0.
+[@st4nkich](https://github.com/st4nkich) · [@codermery](https://github.com/codermery).
+
+Team FEVengers: [@MoedderAlex](https://github.com/MoedderAlex) ·
+[@CidemSinan](https://github.com/CidemSinan) · [@kadayil](https://github.com/kadayil) ·
+[@isik-i](https://github.com/isik-i) · [@FEVLuM](https://github.com/FEVLuM). (AZ3166 hardware node, AutoSD image)
+
+License: Apache-2.0.
